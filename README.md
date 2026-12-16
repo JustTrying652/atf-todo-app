@@ -1,627 +1,387 @@
-# Easy Auth
+# To-Do Lists
 
-![Project Diagram](ProjectImage.png)
+A to-do list web app with user accounts, built for the ATF warm-up challenge. You sign up, create lists, and add, edit, tick off and delete items. Everything is stored on the server, so your lists are the same on every browser and device.
 
-
-A production-ready authentication and task management API built with NestJS, featuring JWT-based authentication with refresh tokens, email verification via Resend, role-based access control, and a full CRUD task system.
-
-## Key Highlights
-
-- **Dual JWT Strategy** — Short-lived access tokens (10 min) paired with long-lived refresh tokens (7 days) stored as httpOnly cookies
-- **Email Verification & Password Reset** — Powered by Resend, with dev-mode console logging for local development
-- **Role-Based Access Control** — `user` and `admin` roles with decorator-driven guard enforcement
-- **Rate Limiting** — Endpoint-specific throttling (login: 5/min, forgot-password: 3/min)
-- **Auto-generated API Docs** — Swagger/OpenAPI available at `/api/docs`
-- **Serverless PostgreSQL** — Neon database with Drizzle ORM for type-safe queries
+| | |
+| --- | --- |
+| **Live app** | _TODO: add the URL after deploying_ |
+| **Test account** | Given with the submission. Locally, `pnpm db:seed` creates `demo@example.com` with the `SEED_PASSWORD` from your `.env` (`DemoPass123!` in `.env.example`) |
+| **API docs (local only)** | http://localhost:3000/api/docs |
 
 ---
 
-## Tech Stack
+## Contents
 
-| Category         | Technology                          |
-| ---------------- | ----------------------------------- |
-| Language         | TypeScript (ES2023)                 |
-| Framework        | NestJS 11                           |
-| Database         | PostgreSQL (Neon Serverless)        |
-| ORM              | Drizzle ORM 0.45                    |
-| Authentication   | JWT (`@nestjs/jwt`), bcryptjs       |
-| Email            | Resend                              |
-| Validation       | class-validator, class-transformer  |
-| API Documentation| Swagger / OpenAPI (`@nestjs/swagger`)|
-| Rate Limiting    | `@nestjs/throttler`                 |
-| Package Manager  | pnpm                                |
-| Testing          | Jest, Supertest                     |
-| Linting          | ESLint, Prettier                    |
+1. [Features](#features)
+2. [Tech stack](#tech-stack)
+3. [How it works](#how-it-works)
+4. [Project structure](#project-structure)
+5. [Running it locally](#running-it-locally)
+6. [Scripts](#scripts)
+7. [Environment variables](#environment-variables)
+8. [API reference](#api-reference)
+9. [Database and migrations](#database-and-migrations)
+10. [Testing](#testing)
+11. [Deploying](#deploying)
+12. [Troubleshooting](#troubleshooting)
+13. [Known issues](#known-issues)
 
 ---
 
-## Architecture & Flow
+## Features
 
-### System Architecture
+**Accounts**
+- Sign up with an email and password. You're logged in straight away.
+- Log in and log out.
+- You stay logged in across page refreshes until you log out or 7 days pass. Each device has its own session, so logging in on your phone doesn't log out your laptop.
+- Signed-out visitors are sent to the login page, then back to the page they wanted after logging in.
+- Clear errors for empty fields, invalid emails, short passwords, wrong credentials and duplicate accounts.
+
+**Lists**
+- Create, rename and delete lists. Deleting asks for confirmation first.
+- You see your own lists and nobody else's. Each list shows how many items are open.
+
+**Items**
+- Add items, edit their text (click the text), tick them done and untick them, and delete them.
+- Done items are struck through and moved to a "Completed" section below the open ones.
+
+**Quality**
+- Works on phones (one screen at a time) and desktops (sidebar and list side by side).
+- Dark mode follows your operating system setting.
+- Touch targets are at least 44px. Every control works from the keyboard and has a screen-reader label.
+- Ticking, editing and deleting update the screen instantly and undo themselves if the server fails.
+
+**Security**
+- Passwords are hashed with bcrypt and never stored in plain text.
+- Every database query for lists and items is filtered by the logged-in user. Changing an id in the URL or API request gets a 404, and sending fields like `userId` gets a 400.
+- The access token is kept only in memory. The session cookie is `httpOnly`, `SameSite=Strict`, and `Secure` in production.
+- Login and sign-up are rate-limited.
+- Secrets live in environment variables, never in the repo.
+
+## Tech stack
+
+| Layer | Technology | Why |
+| --- | --- | --- |
+| Language | TypeScript everywhere | One language for frontend and backend |
+| Backend | [NestJS 11](https://nestjs.com) on Node.js | Structured modules, guards and validation |
+| Validation | class-validator / class-transformer | Rejects bad input and unknown fields |
+| Database | PostgreSQL ([Neon](https://neon.tech) in production) | Relational data (users → lists → items), free managed hosting |
+| ORM and migrations | [Drizzle ORM](https://orm.drizzle.team) + drizzle-kit | Type-safe queries, plain SQL migration files |
+| Auth | JWT access tokens (`@nestjs/jwt`), database-backed sessions, bcryptjs | No third-party auth service needed |
+| Frontend | React 19 + [Vite](https://vite.dev) | Fast builds, simple single-page app |
+| Routing | React Router | Protected routes and redirects |
+| Server state | TanStack Query | Caching, instant updates, rollback on error |
+| Forms | react-hook-form + zod | Field-level validation messages |
+| Styling | Tailwind CSS 4, Radix UI (dialog), lucide icons | Responsive layouts, accessible dialog, dark mode |
+| Tests | Jest + Supertest (end-to-end API tests) | |
+| Package manager | pnpm workspaces (root = API, `web/` = frontend) | One install and one lockfile for both |
+| Hosting | One web service (Render or Railway) + Neon Postgres | One URL, one deploy |
+
+## How it works
 
 ```mermaid
-graph TB
-    Client[Client Application] -->|HTTP/HTTPS| API[NestJS API Server]
-    API -->|JWT Validation| JWTGuard[JWT Auth Guard]
-    API -->|Rate Limiting| Throttler[Throttler Guard]
-    API -->|Email Sending| Resend[Resend API]
-    API -->|SQL Queries| Drizzle[Drizzle ORM]
-    Drizzle -->|Neon HTTP Driver| NeonDB[(Neon PostgreSQL)]
-
-    subgraph NestJS Modules
-        AuthModule[Auth Module]
-        TasksModule[Tasks Module]
-        AdminModule[Admin Module]
-        UsersModule[Users Module]
-    end
-
-    API --> AuthModule
-    API --> TasksModule
-    API --> AdminModule
-    AuthModule --> UsersModule
-    TasksModule --> UsersModule
-    AdminModule --> UsersModule
-    UsersModule --> Drizzle
+graph LR
+  B[Browser] -->|"/ , /lists/..."| S[NestJS server]
+  B -->|"/api/..."| S
+  S -->|serves| W["React build (web/dist)"]
+  S -->|SQL| D[(PostgreSQL)]
 ```
 
-### Authentication Flow
+**One server, one URL.** The NestJS server serves the built React app and the API (everything under `/api`) from the same address. The browser only ever talks to one origin, so there's no CORS setup and the session cookie can be strict. In development, Vite runs the frontend on port 5173 and forwards `/api` to the API on port 3000, which behaves the same way.
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant API as NestJS API
-    participant DB as PostgreSQL
-    participant Email as Resend
+**How login works:**
 
-    rect rgb(240, 248, 255)
-    Note over C,Email: Registration Flow
-    C->>API: POST /api/auth/register {name, email, password}
-    API->>API: Hash password (bcrypt, cost 12)
-    API->>API: Generate verification token
-    API->>DB: INSERT user (isVerified: false)
-    API-->>Email: Send verification email
-    API-->>C: 200 {message: "Check your email"}
-    end
+1. Logging in or signing up returns a short-lived **access token** (15 minutes) and sets a **session cookie** (7 days, `httpOnly`, so JavaScript can't read it). A matching row is created in the `sessions` table.
+2. The frontend keeps the access token in memory and sends it as `Authorization: Bearer ...` on every API call.
+3. When the page loads, or the access token expires, the frontend calls `POST /api/auth/refresh`. The browser sends the cookie automatically, and the server replies with a new access token.
+4. Logging out deletes that device's session row and clears the cookie.
 
-    rect rgb(240, 255, 240)
-    Note over C,Email: Email Verification Flow
-    C->>API: GET /api/auth/verify-email?token=...
-    API->>DB: Find user by verification token
-    API->>API: Validate token expiry
-    API->>DB: UPDATE user (isVerified: true, clear token)
-    API->>API: Generate JWT access + refresh tokens
-    API->>DB: Store refresh token hash
-    API-->>C: 200 {accessToken, user} + refresh_token cookie
-    end
-
-    rect rgb(255, 248, 240)
-    Note over C,Email: Login Flow
-    C->>API: POST /api/auth/login {email, password}
-    API->>DB: Find user by email
-    API->>API: Compare password hash
-    API->>API: Check isVerified
-    API->>API: Generate JWT access + refresh tokens
-    API->>DB: Store refresh token hash
-    API-->>C: 200 {accessToken, user} + refresh_token cookie
-    end
-
-    rect rgb(255, 240, 255)
-    Note over C,Email: Token Refresh Flow
-    C->>API: POST /api/auth/refresh (cookie: refresh_token)
-    API->>API: Verify refresh token JWT
-    API->>DB: Find user, compare refresh token hash
-    API->>API: Generate new token pair
-    API->>DB: Update refresh token hash
-    API-->>C: 200 {accessToken} + new refresh_token cookie
-    end
-```
-
----
-
-## Project Structure
+## Project structure
 
 ```
-easy-auth/
-├── src/
-│   ├── main.ts                          # Application entry point, Swagger setup, global pipes/filters
-│   ├── app.module.ts                    # Root module importing all feature modules
-│   ├── app.controller.ts                # Root health check endpoint (GET /)
-│   ├── app.service.ts                   # Root service
-│   ├── app.controller.spec.ts           # Unit test for root controller
-│   ├── auth/                            # Authentication module (register, login, verify, reset)
-│   │   ├── auth.module.ts
-│   │   ├── auth.controller.ts
-│   │   ├── auth.service.ts
-│   │   ├── email.service.ts
-│   │   └── dto/
-│   │       ├── register.dto.ts
-│   │       ├── login.dto.ts
-│   │       ├── forgot-password.dto.ts
-│   │       └── reset-password.dto.ts
-│   ├── tasks/                           # Task CRUD module
-│   │   ├── tasks.module.ts
-│   │   ├── tasks.controller.ts
-│   │   ├── tasks.service.ts
-│   │   └── dto/
-│   │       └── create-task.dto.ts
-│   ├── admin/                           # Admin-only user management
-│   │   ├── admin.module.ts
-│   │   └── admin.controller.ts
-│   ├── users/                           # User data access layer (shared service)
-│   │   ├── users.module.ts
-│   │   └── users.service.ts
-│   ├── db/                              # Database connection and schema
-│   │   ├── index.ts                     # Drizzle + Neon client initialization
-│   │   └── schema.ts                    # Table definitions (users, tasks)
-│   └── common/                          # Shared decorators, guards, filters
-│       ├── decorators/
-│       │   ├── current-user.decorator.ts
-│       │   ├── public.decorator.ts
-│       │   └── roles.decorator.ts
-│       ├── guards/
-│       │   ├── jwt-auth.guard.ts
-│       │   └── roles.guard.ts
-│       └── filters/
-│           └── http-exception.filter.ts
-├── test/                                # E2E test files
-│   ├── app.e2e-spec.ts
-│   └── jest-e2e.json
-├── drizzle.config.ts                    # Drizzle Kit configuration
-├── package.json
-├── tsconfig.json
-├── tsconfig.build.json
-├── nest-cli.json
-├── eslint.config.mjs
-├── .prettierrc
-├── .env                                 # Environment variables (not committed)
-└── .gitignore
+atf-todo-app/
+├── src/                      # Backend (NestJS)
+│   ├── main.ts               # Startup: migrations, global pipes, Swagger, listen
+│   ├── app.module.ts         # Wires modules, global guards, static frontend serving
+│   ├── app.controller.ts     # GET /api/health
+│   ├── auth/                 # Register, login, refresh, logout, password reset, sessions
+│   ├── lists/                # Lists CRUD with open/total counts
+│   ├── items/                # Items create/update/delete
+│   ├── users/                # User lookups (shared)
+│   ├── admin/                # Admin-only user management
+│   ├── common/               # Guards (auth, roles), decorators, error filter, input trimming
+│   ├── config/               # Environment variable checks at startup
+│   └── db/
+│       ├── schema.ts         # Tables: users, sessions, lists, items
+│       ├── index.ts          # Database connection (node-postgres)
+│       ├── migrate.ts        # Applies migrations (on startup, or `pnpm db:migrate`)
+│       └── seed.ts           # Creates the demo account (`pnpm db:seed`)
+├── drizzle/                  # Generated SQL migration files (committed)
+├── test/                     # End-to-end API tests
+├── web/                      # Frontend (React + Vite)
+│   ├── index.html
+│   ├── vite.config.ts        # Dev server on :5173, proxies /api to :3000
+│   └── src/
+│       ├── main.tsx          # App entry: React Query, auth provider, toasts
+│       ├── App.tsx           # Routes and the login redirect guards
+│       ├── index.css         # Tailwind and colour tokens (light/dark)
+│       ├── lib/              # api.ts (fetch + token refresh), auth.tsx, queries.ts, types.ts
+│       ├── routes/           # AuthPage, AppLayout (sidebar), ListsIndex, ListPage
+│       └── components/       # ItemRow, ConfirmDialog, shared UI pieces
+├── docker-compose.yml        # Optional local Postgres
+├── .env.example              # Template for your .env
+└── pnpm-workspace.yaml       # Declares web/ as a workspace package
 ```
 
----
+## Running it locally
 
-## Core Functions & API Endpoints
+### 1. Install the prerequisites
 
-### API Endpoints
+| Tool | Version | How to check / install |
+| --- | --- | --- |
+| Node.js | 20.12 or newer | `node -v`, or download from [nodejs.org](https://nodejs.org) |
+| pnpm | 10 (pinned in `package.json`) | Run `corepack enable` once; Node then uses the right pnpm automatically |
+| Git | any | `git --version` |
+| PostgreSQL | 15+ | Use Neon (no install) **or** Docker. See step 4 |
 
-All endpoints are prefixed with `/api` (set via `app.setGlobalPrefix('api')`).
-
-#### Auth — `POST /api/auth/register`
-
-Register a new user account. Sends a verification email.
-
-**Request:**
-```json
-{
-  "name": "John Doe",
-  "email": "john@example.com",
-  "password": "password123"
-}
-```
-
-**Response (201):**
-```json
-{
-  "message": "Registration Successful. Please check your email to verify your account"
-}
-```
-
----
-
-#### Auth — `GET /api/auth/verify-email`
-
-Verify email address using the token from the verification email. Auto-logs the user in.
-
-**Query Parameters:** `token` (string)
-
-**Response (200):**
-```json
-{
-  "message": "Email verified successfully. you are now logged in",
-  "accessToken": "eyJhbGciOiJIUzI1NiIs...",
-  "user": {
-    "id": "uuid",
-    "email": "john@example.com",
-    "name": "John Doe",
-    "role": "user"
-  }
-}
-```
-
----
-
-#### Auth — `POST /api/auth/login`
-
-Login with email and password. Returns an access token and sets an httpOnly refresh_token cookie.
-
-**Rate Limit:** 5 requests per 60 seconds.
-
-**Request:**
-```json
-{
-  "email": "john@example.com",
-  "password": "password123"
-}
-```
-
-**Response (200):**
-```json
-{
-  "accessToken": "eyJhbGciOiJIUzI1NiIs...",
-  "user": {
-    "id": "uuid",
-    "email": "john@example.com",
-    "name": "John Doe",
-    "role": "user"
-  }
-}
-```
-
----
-
-#### Auth — `POST /api/auth/refresh`
-
-Refresh the access token using the `refresh_token` httpOnly cookie.
-
-**Response (200):**
-```json
-{
-  "accessToken": "eyJhbGciOiJIUzI1NiIs..."
-}
-```
-
----
-
-#### Auth — `POST /api/auth/logout`
-
-Invalidate the refresh token and clear the cookie. Requires Bearer token.
-
-**Response (200):**
-```json
-{
-  "message": "Logged out successfully"
-}
-```
-
----
-
-#### Auth — `GET /api/auth/me`
-
-Get the currently authenticated user's profile. Requires Bearer token.
-
-**Response (200):**
-```json
-{
-  "id": "uuid",
-  "email": "john@example.com",
-  "name": "John Doe",
-  "role": "user",
-  "isVerified": true
-}
-```
-
----
-
-#### Auth — `POST /api/auth/forgot-password`
-
-Request a password reset email. Always returns the same message regardless of whether the email exists.
-
-**Rate Limit:** 3 requests per 60 seconds.
-
-**Request:**
-```json
-{
-  "email": "john@example.com"
-}
-```
-
-**Response (200):**
-```json
-{
-  "message": "If an account with that email exists, a reset link has been sent"
-}
-```
-
----
-
-#### Auth — `POST /api/auth/reset-password`
-
-Reset password using the token from the reset email.
-
-**Request:**
-```json
-{
-  "token": "hex-token-from-email",
-  "password": "newpassword123"
-}
-```
-
-**Response (200):**
-```json
-{
-  "message": "Password reset successful. You can now log in."
-}
-```
-
----
-
-#### Tasks — `GET /api/tasks`
-
-Get all tasks for the authenticated user. Requires Bearer token.
-
-**Response (200):**
-```json
-[
-  {
-    "id": "uuid",
-    "title": "Build auth system",
-    "description": "Implement JWT with refresh tokens",
-    "status": "todo",
-    "userId": "uuid",
-    "createdAt": "2025-01-01T00:00:00.000Z",
-    "updatedAt": "2025-01-01T00:00:00.000Z"
-  }
-]
-```
-
----
-
-#### Tasks — `POST /api/tasks`
-
-Create a new task. Requires Bearer token.
-
-**Request:**
-```json
-{
-  "title": "Build auth system",
-  "description": "Implement JWT with refresh tokens"
-}
-```
-
-**Response (201):**
-```json
-{
-  "id": "uuid",
-  "title": "Build auth system",
-  "description": "Implement JWT with refresh tokens",
-  "status": "todo",
-  "userId": "uuid",
-  "createdAt": "2025-01-01T00:00:00.000Z",
-  "updatedAt": "2025-01-01T00:00:00.000Z"
-}
-```
-
----
-
-#### Tasks — `PATCH /api/tasks/:id`
-
-Update a task. Only the owner can update their tasks. Requires Bearer token.
-
-**Request:**
-```json
-{
-  "title": "Updated title",
-  "status": "in_progress"
-}
-```
-
-**Response (200):**
-```json
-{
-  "id": "uuid",
-  "title": "Updated title",
-  "description": "Implement JWT with refresh tokens",
-  "status": "in_progress",
-  "userId": "uuid",
-  "createdAt": "2025-01-01T00:00:00.000Z",
-  "updatedAt": "2025-01-01T12:00:00.000Z"
-}
-```
-
----
-
-#### Tasks — `DELETE /api/tasks/:id`
-
-Delete a task. Only the owner can delete their tasks. Requires Bearer token.
-
-**Response (200):**
-```json
-{
-  "message": "Task deleted successfully"
-}
-```
-
----
-
-#### Admin — `GET /api/admin/users`
-
-List all users. Requires admin role.
-
-**Response (200):**
-```json
-[
-  {
-    "id": "uuid",
-    "email": "john@example.com",
-    "name": "John Doe",
-    "role": "user",
-    "isVerified": true,
-    "createdAt": "2025-01-01T00:00:00.000Z"
-  }
-]
-```
-
----
-
-#### Admin — `DELETE /api/admin/users/:id`
-
-Delete a user by ID. Requires admin role.
-
-**Response (200):** Empty body (200 OK)
-
----
-
-### Internal Functions / Services
-
-#### `AuthService` (`src/auth/auth.service.ts`)
-
-| Method | Description |
-|---|---|
-| `register(dto)` | Hashes password (bcrypt, cost 12), generates verification token, stores user, fires verification email |
-| `verifyEmail(token, res)` | Validates token and expiry, marks user verified, generates JWT pair, sets refresh cookie |
-| `login(dto, res)` | Validates credentials and email verification status, generates JWT pair, sets refresh cookie |
-| `refresh(refreshToken, res)` | Verifies refresh token JWT, compares hash against DB, rotates tokens |
-| `logout(userId, res)` | Clears refresh token hash from DB and clears the cookie |
-| `forgotPassword(email)` | Generates reset token (1hr expiry), fires reset email |
-| `resetPassword(token, newPassword)` | Validates reset token and expiry, hashes new password, clears token |
-| `generateTokens(user)` | Internal: signs access and refresh JWTs with separate secrets and expirations |
-| `saveRefreshToken(userId, token)` | Internal: hashes refresh token (bcrypt, cost 10) and stores in DB |
-| `setRefreshTokenCookie(res, token)` | Internal: sets httpOnly, secure, lax SameSite cookie with 7-day expiry |
-
-#### `UsersService` (`src/users/users.service.ts`)
-
-| Method | Description |
-|---|---|
-| `findByEmail(email)` | Looks up user by email address |
-| `findById(id)` | Looks up user by UUID |
-| `findByVerificationToken(token)` | Looks up user by email verification token |
-| `findByResetToken(token)` | Looks up user by password reset token |
-| `create(data)` | Inserts a new user row |
-| `update(id, data)` | Partial update on a user row |
-| `findAll()` | Returns all users (admin use) |
-| `delete(id)` | Deletes a user by ID (admin use) |
-
-#### `TasksService` (`src/tasks/tasks.service.ts`)
-
-| Method | Description |
-|---|---|
-| `findAllForUser(userId)` | Returns all tasks belonging to a specific user |
-| `create(userId, dto)` | Inserts a new task with the user's ID |
-| `update(id, userId, data)` | Updates a task after verifying ownership |
-| `delete(id, userId)` | Deletes a task after verifying ownership |
-
-#### `EmailService` (`src/auth/email.service.ts`)
-
-| Method | Description |
-|---|---|
-| `sendVerificationEmail(email, token)` | Sends verification email via Resend (logs to console in dev mode) |
-| `sendResetPasswordEmail(email, token)` | Sends password reset email via Resend (logs to console in dev mode) |
-
----
-
-## Getting Started (Local Development)
-
-### Prerequisites
-
-- **Node.js** >= 18.x
-- **pnpm** >= 9.x
-- A **Neon** PostgreSQL database (free tier available at [neon.tech](https://neon.tech))
-
-### Installation
+### 2. Get the code and install dependencies
 
 ```bash
-git clone https://github.com/your-username/easy-auth.git
-cd easy-auth
+git clone https://github.com/JustTrying652/atf-todo-app.git
+cd atf-todo-app
 pnpm install
 ```
 
-### Environment Setup
+`pnpm install` at the root installs both the API and the frontend (`web/`), because they share one pnpm workspace.
 
-Create a `.env` file in the project root:
-
-```bash
-cp .env.example .env  # if available, otherwise create manually
-```
-
-Then fill in the required values. See the [Environment Variables](#environment-variables) section below.
-
-### Database Setup
-
-Push the schema to your Neon database:
+### 3. Create your `.env`
 
 ```bash
-pnpm db:push
+cp .env.example .env
 ```
 
-Other database commands:
+Open `.env` and set at least these two:
+
+- `DATABASE_URL`: see step 4.
+- `JWT_ACCESS_SECRET`: any long random string. Generate one with:
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+  ```
+
+Never commit `.env`. It's already in `.gitignore`.
+
+### 4. Get a database (pick one)
+
+**Option A: Neon (nothing to install, recommended)**
+1. Sign up free at [neon.tech](https://neon.tech) and create a project.
+2. Create a branch called `dev`, so local testing never touches production data.
+3. Copy the **pooled** connection string for the `dev` branch into `DATABASE_URL`. It looks like `postgresql://user:pass@ep-xxx-pooler.region.aws.neon.tech/neondb?sslmode=require`.
+
+**Option B: Docker**
+```bash
+docker compose up -d
+```
+Then set `DATABASE_URL=postgresql://postgres@localhost:5432/todo`.
+
+### 5. Create the tables and the demo account
 
 ```bash
-pnpm db:studio      # Open Drizzle Studio (browser-based DB viewer)
-pnpm db:generate    # Generate migration files
-pnpm db:migrate     # Run pending migrations
+pnpm db:seed
 ```
 
-### Running the App
+This applies all migrations from `drizzle/` and creates `demo@example.com` with two sample lists. The password is `SEED_PASSWORD` from your `.env` (`DemoPass123!` if you kept the example value). It's safe to run again: it resets the demo account's lists.
+
+### 6. Run the app
+
+You can run it in development mode (live reload) or production mode (like the deployed site).
+
+**Development mode (two terminals):**
 
 ```bash
-# Development (watch mode)
-pnpm run start:dev
-
-# Production
-pnpm run build
-pnpm run start:prod
+# Terminal 1: the API, restarts on file changes
+pnpm start:dev
 ```
 
-The server starts at `http://localhost:3000`. Swagger docs are available at `http://localhost:3000/api/docs`.
+```bash
+# Terminal 2: the frontend, updates instantly on file changes
+pnpm dev:web
+```
 
----
+Then open:
+- **App:** http://localhost:5173
+- **API docs (Swagger):** http://localhost:3000/api/docs
+- **Health check:** http://localhost:3000/api/health
 
-## Environment Variables
+Use the 5173 address for the app. Vite forwards API calls to port 3000 behind the scenes.
 
-| Variable                | Description                                      | Required | Example Value                              |
-| ----------------------- | ------------------------------------------------ | -------- | ------------------------------------------ |
-| `DATABASE_URL`          | PostgreSQL connection string (Neon)               | Yes      | `postgresql://user:pass@host/db?sslmode=require` |
-| `JWT_ACCESS_SECRET`     | Secret key for signing access tokens             | Yes      | `your-64-char-hex-secret`                  |
-| `JWT_REFRESH_SECRET`    | Secret key for signing refresh tokens            | Yes      | `your-64-char-hex-secret`                  |
-| `JWT_ACCESS_EXPIRES_IN` | Access token expiration duration                 | Yes      | `10m`                                      |
-| `JWT_REFRESH_EXPIRES_IN`| Refresh token expiration duration                | Yes      | `7d`                                       |
-| `RESEND_API_KEY`        | API key for Resend email service                 | Yes      | `re_xxxxxxxxxxxxxxxx`                      |
-| `APP_URL`               | Base URL of the application (used in email links)| Yes      | `http://localhost:3000`                    |
-| `PORT`                  | Server port                                      | No       | `3000` (default)                           |
-| `NODE_ENV`              | Environment mode (`production` enables secure cookies, emails) | No | `development`                              |
+**Production mode (one process, like the live site):**
 
----
+```bash
+pnpm build        # builds web/ into web/dist, then the API into dist/
+pnpm start:prod   # serves both on http://localhost:3000
+```
+
+Code changes need another `pnpm build` in this mode.
+
+### Trying the API in Swagger
+
+Swagger, at `/api/docs`, is an interactive page listing every endpoint. It's only enabled when `NODE_ENV` isn't `production`.
+1. Open **Auth → POST /api/auth/login**, click **Try it out**, enter the demo email and password, and click **Execute**.
+2. Copy the `accessToken` from the response.
+3. Click **Authorize** at the top, paste the token, and confirm. You can now call the Lists and Items endpoints.
+
+## Scripts
+
+Run these from the repo root.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm start:dev` | API in watch mode on :3000 |
+| `pnpm dev:web` | Frontend dev server on :5173 (proxies `/api` to :3000) |
+| `pnpm build` | Builds frontend then API (what the host runs) |
+| `pnpm build:api` | Builds only the API |
+| `pnpm start:prod` | Runs the built app (API and frontend) on `PORT` |
+| `pnpm db:seed` | Applies migrations and creates or resets the demo account |
+| `pnpm db:migrate` | Applies pending migrations only |
+| `pnpm db:generate` | Creates a new migration after you edit `src/db/schema.ts` |
+| `pnpm db:studio` | Opens Drizzle Studio, a browser view of the database |
+| `pnpm test:e2e` | End-to-end API tests (needs a throwaway database) |
+| `pnpm lint` | Lints and auto-fixes the backend |
+| `pnpm --filter web typecheck` | Type-checks the frontend |
+
+## Environment variables
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | **Yes** | | Postgres connection string. On Neon use the pooled one |
+| `JWT_ACCESS_SECRET` | **Yes** | | Secret for signing access tokens. At least 32 characters in production |
+| `JWT_ACCESS_EXPIRES_IN` | No | `15m` | Access token lifetime |
+| `PORT` | No | `3000` | Port the server listens on (hosts set this for you) |
+| `NODE_ENV` | No | | `production` turns on secure cookies and hides Swagger |
+| `APP_URL` | No | `http://localhost:3000` | Public URL, used in password reset links |
+| `RESEND_API_KEY` | No | | Sends reset emails via [Resend](https://resend.com). Without it, reset links are printed to the server log |
+| `EMAIL_FROM` | No | `onboarding@resend.dev` | Sender address for emails |
+| `MIGRATE_ON_START` | No | `true` | Apply pending migrations when the server starts |
+| `DATABASE_POOL_MAX` | No | `10` | Maximum database connections |
+| `SEED_EMAIL` | No | `demo@example.com` | Demo account email for `pnpm db:seed` |
+| `SEED_PASSWORD` | For `db:seed` | | Demo account password. No default, so production never gets a password that's published in this repo |
+
+## API reference
+
+Base path is `/api`. Every route needs `Authorization: Bearer <accessToken>`, except the public auth routes and the health check.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| POST | `/auth/register` | `{ email, password, name? }` | `201 { accessToken, user }` and sets the session cookie |
+| POST | `/auth/login` | `{ email, password }` | `200 { accessToken, user }` and sets the session cookie |
+| POST | `/auth/refresh` | (cookie) | `200 { accessToken, user }`, or `401` if not logged in |
+| POST | `/auth/logout` | (cookie) | `200`, ends this device's session |
+| GET | `/auth/me` | | Current user |
+| POST | `/auth/forgot-password` | `{ email }` | Always `200` (doesn't reveal whether the email exists) |
+| POST | `/auth/reset-password` | `{ token, password }` | `200`, signs out all devices |
+| GET | `/lists` | | `[{ id, name, openCount, totalCount, createdAt, updatedAt }]` |
+| POST | `/lists` | `{ name }` | The new list |
+| GET | `/lists/:id` | | The list with `items: [...]` |
+| PATCH | `/lists/:id` | `{ name }` | The renamed list |
+| DELETE | `/lists/:id` | | `200`, deletes the list and its items |
+| POST | `/lists/:listId/items` | `{ text }` | The new item |
+| PATCH | `/items/:id` | `{ text?, done? }` | The updated item |
+| DELETE | `/items/:id` | | `200` |
+| GET | `/health` | | `{ status: "ok" }` (also checks the database) |
+
+**Errors** always look like `{ "statusCode": 400, "message": "..." }`. For validation errors, `message` is an array of strings. Common codes:
+- `400`: invalid input or unknown fields
+- `401`: not logged in, or the token expired
+- `403`: not allowed (admin routes)
+- `404`: not found, including other users' lists and items
+- `409`: duplicate account
+- `429`: too many attempts
+
+## Database and migrations
+
+**Tables** (defined in `src/db/schema.ts`):
+- `users`: email (unique), password hash, name, role
+- `sessions`: one row per logged-in device, storing a hash of the cookie token and an expiry
+- `lists`: belongs to a user
+- `items`: belongs to a list, with `text` and `done`
+
+Deleting a user deletes their lists, items and sessions. Deleting a list deletes its items.
+
+**Changing the schema:**
+1. Edit `src/db/schema.ts`.
+2. Run `pnpm db:generate`. This creates a new SQL file in `drizzle/`, such as `0001_add_due_dates.sql`. Read it to check it does what you expect.
+3. Commit the SQL file with your code.
+4. It's applied automatically the next time the server starts, both locally and on deploy. You can also run `pnpm db:migrate` yourself.
+
+Don't use `drizzle-kit push`. Mixing push with migrations leaves the databases out of step.
 
 ## Testing
 
-### Unit Tests
-
 ```bash
-pnpm run test
+# Use a database you don't mind filling with test users
+DATABASE_URL=postgresql://... pnpm test:e2e
 ```
 
-### E2E Tests
+The end-to-end suite starts the whole API and checks:
+- sign-up and login errors
+- session restore after a refresh
+- two devices staying signed in at once
+- list and item create, update and delete, with open counts
+- rejection of fields the client may not set
+- cross-user access attempts (all must return 404)
+- malformed ids
+- logout
 
-```bash
-pnpm run test:e2e
-```
+**Don't run it against production:** it creates real users.
 
-### Test Coverage
+## Deploying
 
-```bash
-pnpm run test:cov
-```
+The app deploys as **one web service** plus a **Neon database**.
 
-### Linting & Formatting
+**1. Database (once)**
+- Create a Neon project. The `main` branch is production.
+- Copy its **pooled** connection string. Use a fresh database: the first migration expects empty tables.
 
-```bash
-pnpm run lint       # Lint and auto-fix
-pnpm run format     # Format with Prettier
-```
+**2. Web service (Render or Railway)**
+- Create a new web service from this GitHub repo with these settings:
 
-> **Note:** Currently only the root `AppController` has a unit test (`src/app.controller.spec.ts`) and the root `GET /` endpoint has an e2e test (`test/app.e2e-spec.ts`). Auth, Tasks, and Admin modules do not yet have dedicated tests.
+  | Setting | Value |
+  | --- | --- |
+  | Build command | `corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm build` |
+  | Start command | `pnpm start:prod` |
+  | Health check path | `/api/health` |
+  | Node version | 20.12+ (22 recommended) |
 
----
+- Set environment variables: `DATABASE_URL`, `JWT_ACCESS_SECRET` (a new random value, not your local one), `NODE_ENV=production`, and `APP_URL` (the service's public URL).
+- `--prod=false` matters. With `NODE_ENV=production`, pnpm would otherwise skip the build tools and the build would fail.
 
-## Contributing
+**3. First deploy**
+- On startup the server creates the tables automatically.
+- Create the judges' test account once, from your machine, with a password of your choice:
+  ```bash
+  DATABASE_URL="<production connection string>" SEED_EMAIL="judge@example.com" SEED_PASSWORD="<choose one>" pnpm db:seed
+  ```
 
-1. Create a feature branch from `main`
-2. Make your changes following the existing code style
-3. Run `pnpm run lint` and `pnpm run format` before committing
-4. Run `pnpm run test` to verify nothing is broken
-5. Open a pull request with a clear description of the changes
+**Later deploys:** push to `main`. Data is kept between deploys, and any new migrations run on startup.
 
-### Commit Convention
+**Free-tier notes:**
+- Render's free plan sleeps after 15 minutes idle, so the first visit takes about a minute. Use Railway or a paid Render plan during judging.
+- Neon's free database suspends when idle, but wakes in under a second.
 
-Follow conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`.
+## Troubleshooting
 
----
+| Problem | Fix |
+| --- | --- |
+| `DATABASE_URL is not set` | Create `.env` from `.env.example` (step 3) and run commands from the repo root |
+| `Missing environment variables: JWT_ACCESS_SECRET` | Add it to `.env` (step 3) |
+| `type "user_role" already exists` on startup | The database has tables from the old version. Use a fresh Neon database or branch |
+| `EADDRINUSE: address already in use :3000` | Something else is using port 3000. Stop it, or set `PORT=3001` in `.env` (in dev, also change the proxy target in `web/vite.config.ts`) |
+| App at :5173 shows "Can't reach the server" | The API isn't running. Start `pnpm start:dev` in another terminal |
+| `pnpm: command not found` | Run `corepack enable`, then open a new terminal |
+| Logged out on every refresh in production | Make sure the site is served over HTTPS (the cookie is `Secure`) and the frontend and API are on the same domain |
+| Blank or outdated page at :3000 in dev mode | Expected. In dev, use :5173. Port 3000 serves whatever was last built into `web/dist` by `pnpm build` |
+
+## Known issues
+
+- Password reset works in the API but has no screen in the app yet. Emails only reach real inboxes after a sending domain is verified in Resend.
+- No automated frontend tests or CI pipeline yet.

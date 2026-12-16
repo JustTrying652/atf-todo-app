@@ -1,19 +1,22 @@
 import {
-  Injectable,
-  ConflictException,
-  UnauthorizedException,
   BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
-import { UsersService } from 'src/users/users.service';
+import type { CookieOptions, Response } from 'express';
+import type { User } from '../db/schema';
+import { toPublicUser, UsersService } from '../users/users.service';
 import { EmailService } from './email.service';
-import type { RegisterDto } from './dto/register.dto';
+import { SessionsService, sha256 } from './sessions.service';
 import type { LoginDto } from './dto/login.dto';
-import type { Response } from 'express';
-import type { User } from 'src/db/schema';
+import type { RegisterDto } from './dto/register.dto';
+
+export const REFRESH_COOKIE = 'refresh_token';
 
 @Injectable()
 export class AuthService {
@@ -22,253 +25,150 @@ export class AuthService {
     private jwtService: JwtService,
     private configService: ConfigService,
     private emailService: EmailService,
+    private sessionsService: SessionsService,
   ) {}
 
-  async register(dto: RegisterDto) {
-    const existingUser = await this.usersService.findByEmail(dto.email);
+  async register(dto: RegisterDto, res: Response) {
+    const duplicate = () =>
+      new ConflictException('An account with this email already exists');
 
-    if (existingUser) {
-      throw new ConflictException('An account with this email already exists');
-    }
+    if (await this.usersService.findByEmail(dto.email)) throw duplicate();
 
     const passwordHash = await bcrypt.hash(dto.password, 12);
 
-    const verificationToken = crypto.randomBytes(32).toString('hex');
-    const verificationTokenExpiresAt = new Date(
-      Date.now() + 24 * 60 * 60 * 1000, // 24 hours from now
-    );
-
-    const user = await this.usersService.create({
-      email: dto.email,
-      name: dto.name,
-      passwordHash,
-      verificationToken,
-      verificationTokenExpiresAt,
-    });
-
-    console.log('Registered user:', {
-      id: user.id,
-      email: user.email,
-      verificationToken: user.verificationToken,
-    });
-    void this.emailService.sendVerificationEmail(user.email, verificationToken);
-
-    return {
-      message:
-        'Registration Successful. Please check your email to verify your account',
-    };
-  }
-
-  async verifyEmail(token: string, res: Response) {
-    console.log('Verifying token:', token);
-    const user = await this.usersService.findByVerificationToken(token);
-    console.log(
-      'Found user:',
-      user
-        ? {
-            id: user.id,
-            email: user.email,
-            verificationToken: user.verificationToken,
-          }
-        : null,
-    );
-
-    if (!user || !user.verificationToken) {
-      throw new BadRequestException('Invalid verification token');
+    let user: User;
+    try {
+      user = await this.usersService.create({
+        email: dto.email,
+        name: dto.name || dto.email.split('@')[0],
+        passwordHash,
+      });
+    } catch (err) {
+      // Two sign-ups for the same email at the same moment.
+      if (isUniqueViolation(err)) throw duplicate();
+      throw err;
     }
 
-    if (
-      user.verificationTokenExpiresAt &&
-      user.verificationTokenExpiresAt < new Date()
-    ) {
-      throw new BadRequestException(
-        'Verification token has expired. Please request a new one',
-      );
-    }
-
-    await this.usersService.update(user.id, {
-      isVerified: true,
-      verificationToken: null,
-      verificationTokenExpiresAt: null,
-    });
-
-    const tokens = await this.generateTokens(user);
-    await this.saveRefreshToken(user.id, tokens.refreshToken);
-    this.setRefreshTokenCookie(res, tokens.refreshToken);
-
-    return {
-      message: 'Email verified successfully. you are now logged in',
-      accessToken: tokens.accessToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-      },
-    };
+    return this.startSession(user, res);
   }
 
   async login(dto: LoginDto, res: Response) {
     const user = await this.usersService.findByEmail(dto.email);
+    const passwordMatch =
+      user && (await bcrypt.compare(dto.password, user.passwordHash));
+
+    if (!user || !passwordMatch) {
+      throw new UnauthorizedException('Incorrect email or password');
+    }
+
+    return this.startSession(user, res);
+  }
+
+  async refresh(refreshToken: string | undefined, res: Response) {
+    const userId = refreshToken
+      ? await this.sessionsService.findUserId(refreshToken)
+      : null;
+    const user = userId ? await this.usersService.findById(userId) : null;
 
     if (!user) {
-      throw new UnauthorizedException('Invalid email or password');
+      this.clearRefreshCookie(res);
+      throw new UnauthorizedException('Your session has expired');
     }
 
-    const passwordMatch = await bcrypt.compare(dto.password, user.passwordHash);
-
-    if (!passwordMatch) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
-
-    if (!user.isVerified) {
-      throw new UnauthorizedException(
-        'Please verify your email before logging in`',
-      );
-    }
-
-    const tokens = await this.generateTokens(user);
-    await this.saveRefreshToken(user.id, tokens.refreshToken);
-    this.setRefreshTokenCookie(res, tokens.refreshToken);
-
+    // The refresh token is not rotated, so two tabs refreshing at the same
+    // moment can't log each other out. It still expires after 7 days.
     return {
-      accessToken: tokens.accessToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-      },
+      accessToken: await this.signAccessToken(user),
+      user: toPublicUser(user),
     };
   }
 
-  async refresh(refreshToken: string, res: Response) {
-    if (!refreshToken) {
-      throw new UnauthorizedException('No refresh token provided');
-    }
-
-    let payload: { sub: string; email: string };
-    try {
-      payload = await this.jwtService.verifyAsync(refreshToken, {
-        secret: this.configService.get('JWT_REFRESH_SECRET'),
-      });
-    } catch {
-      throw new UnauthorizedException('Invalid or expired refresh token');
-    }
-
-    const user = await this.usersService.findById(payload.sub);
-
-    if (!user || !user.refreshTokenHash) {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    const tokenMatch = await bcrypt.compare(
-      refreshToken,
-      user.refreshTokenHash,
-    );
-
-    if (!tokenMatch) {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    const tokens = await this.generateTokens(user);
-    await this.saveRefreshToken(user.id, tokens.refreshToken);
-    this.setRefreshTokenCookie(res, tokens.refreshToken);
-
-    return {
-      accessToken: tokens.accessToken,
-    };
-  }
-
-  async logout(userId: string, res: Response) {
-    await this.usersService.update(userId, { refreshTokenHash: null });
-
-    res.clearCookie('refresh_token');
-    return { message: 'Logged out successfully' };
+  async logout(refreshToken: string | undefined, res: Response) {
+    if (refreshToken) await this.sessionsService.revoke(refreshToken);
+    this.clearRefreshCookie(res);
+    return { message: 'Logged out' };
   }
 
   async forgotPassword(email: string) {
+    const message =
+      'If an account with that email exists, a reset link has been sent';
     const user = await this.usersService.findByEmail(email);
+    if (!user) return { message };
 
-    if (!user) {
-      return {
-        message:
-          'If an account with that email exists, a reset link has been sent.',
-      };
-    }
-
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    const resetTokenExpiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1hr
-
+    const token = crypto.randomBytes(32).toString('hex');
     await this.usersService.update(user.id, {
-      resetToken,
-      resetTokenExpiresAt,
+      resetTokenHash: sha256(token),
+      resetTokenExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
     });
+    void this.emailService.sendResetPasswordEmail(user.email, token);
 
-    void this.emailService.sendResetPasswordEmail(user.email, resetToken);
-
-    return {
-      message:
-        'If an account with that email exists, a reset link has been sent',
-    };
+    return { message };
   }
 
   async resetPassword(token: string, newPassword: string) {
-    const user = await this.usersService.findByResetToken(token);
+    const user = await this.usersService.findByResetTokenHash(sha256(token));
 
-    if (!user || !user.resetToken) {
-      throw new BadRequestException('Invalid reset token');
-    }
-
-    if (user.resetTokenExpiresAt && user.resetTokenExpiresAt < new Date()) {
+    if (
+      !user ||
+      !user.resetTokenExpiresAt ||
+      user.resetTokenExpiresAt < new Date()
+    ) {
       throw new BadRequestException(
-        'Reset token has expired. Please request a new one',
+        'This reset link is invalid or has expired. Please request a new one',
       );
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, 12);
-
     await this.usersService.update(user.id, {
-      passwordHash,
-      resetToken: null,
+      passwordHash: await bcrypt.hash(newPassword, 12),
+      resetTokenHash: null,
       resetTokenExpiresAt: null,
     });
+    // Sign out every device.
+    await this.sessionsService.revokeAllForUser(user.id);
 
-    return {
-      message: 'Password reset successful. You can now log in.',
-    };
+    return { message: 'Password reset. You can now log in.' };
   }
 
-  private async generateTokens(user: User) {
-    const payload = { sub: user.id, email: user.email, role: user.role };
+  private signAccessToken(user: User) {
+    return this.jwtService.signAsync(
+      { sub: user.id, role: user.role },
+      {
+        secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
+        expiresIn: this.configService.get('JWT_ACCESS_EXPIRES_IN', '15m'),
+      },
+    );
+  }
 
-    const accessToken = await this.jwtService.signAsync(payload, {
-      secret: this.configService.get('JWT_ACCESS_SECRET'),
-      expiresIn: this.configService.get('JWT_ACCESS_EXPIRES_IN'),
+  private async startSession(user: User, res: Response) {
+    const [accessToken, session] = await Promise.all([
+      this.signAccessToken(user),
+      this.sessionsService.create(user.id),
+    ]);
+
+    res.cookie(REFRESH_COOKIE, session.token, {
+      ...this.cookieOptions(),
+      expires: session.expiresAt,
     });
 
-    const refreshToken = await this.jwtService.signAsync(payload, {
-      secret: this.configService.get('JWT_REFRESH_SECRET'),
-      expiresIn: this.configService.get('JWT_REFRESH_EXPIRES_IN'),
-    });
+    return { accessToken, user: toPublicUser(user) };
+  }
 
+  private clearRefreshCookie(res: Response) {
+    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
+  }
+
+  private cookieOptions(): CookieOptions {
     return {
-      accessToken,
-      refreshToken,
-    };
-  }
-
-  private async saveRefreshToken(userId: string, refreshToken: string) {
-    const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
-    await this.usersService.update(userId, { refreshTokenHash });
-  }
-
-  private setRefreshTokenCookie(res: Response, refreshToken: string) {
-    res.cookie('refresh_token', refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+      secure: this.configService.get('NODE_ENV') === 'production',
+      // Frontend and API are served from the same origin.
+      sameSite: 'strict',
+      path: '/api/auth',
+    };
   }
+}
+
+function isUniqueViolation(err: unknown) {
+  const e = err as { code?: string; cause?: { code?: string } };
+  return e?.code === '23505' || e?.cause?.code === '23505';
 }

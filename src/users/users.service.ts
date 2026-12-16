@@ -1,39 +1,26 @@
-import { eq } from 'drizzle-orm';
-import { NewUser, users } from '../db/schema';
-import { db } from '../db';
 import { Injectable } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
+import { db } from '../db';
+import { NewUser, User, users } from '../db/schema';
+
+export type PublicUser = Pick<User, 'id' | 'email' | 'name' | 'role'>;
+
+export function toPublicUser(user: User): PublicUser {
+  return { id: user.id, email: user.email, name: user.name, role: user.role };
+}
 
 @Injectable()
 export class UsersService {
-  async findByEmail(email: string) {
-    return db.query.users.findFirst({
-      where: eq(users.email, email),
-    });
-  }
-  async findById(id: string) {
-    return db.query.users.findFirst({
-      where: eq(users.id, id),
-    });
+  findByEmail(email: string) {
+    return db.query.users.findFirst({ where: eq(users.email, email) });
   }
 
-  async findByVerificationToken(token: string) {
-    try {
-      console.log('DB: Looking up verification token...');
-      const result = await db.query.users.findFirst({
-        where: eq(users.verificationToken, token),
-      });
-      console.log('DB: Token lookup result:', result ? 'found' : 'not found');
-      return result;
-    } catch (error) {
-      console.error('DB: Token lookup error:', error);
-      throw error;
-    }
+  findById(id: string) {
+    return db.query.users.findFirst({ where: eq(users.id, id) });
   }
 
-  async findByResetToken(token: string) {
-    return db.query.users.findFirst({
-      where: eq(users.resetToken, token),
-    });
+  findByResetTokenHash(hash: string) {
+    return db.query.users.findFirst({ where: eq(users.resetTokenHash, hash) });
   }
 
   async create(data: NewUser) {
@@ -41,21 +28,32 @@ export class UsersService {
     return user;
   }
 
-  async update(id: string, data: Partial<typeof users.$inferInsert>) {
+  async update(id: string, data: Partial<NewUser>) {
     const [user] = await db
       .update(users)
-      .set(data)
+      .set({ ...data, updatedAt: new Date() })
       .where(eq(users.id, id))
       .returning();
-
     return user;
   }
 
-  async findAll() {
-    return db.query.users.findMany();
+  findAll() {
+    return db
+      .select({
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        role: users.role,
+        createdAt: users.createdAt,
+      })
+      .from(users);
   }
 
   async delete(id: string) {
-    await db.delete(users).where(eq(users.id, id));
+    const deleted = await db
+      .delete(users)
+      .where(eq(users.id, id))
+      .returning({ id: users.id });
+    return deleted.length > 0;
   }
 }

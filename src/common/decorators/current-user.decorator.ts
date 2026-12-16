@@ -1,6 +1,6 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { Request } from 'express';
-import { User } from 'src/db/schema';
+import type { Request } from 'express';
+import type { User } from '../../db/schema';
 
 type RequestWithUser = Request & { user: User };
 

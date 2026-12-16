@@ -1,0 +1,16 @@
+# Local Postgres for development only: `docker compose up -d`
+# No password is stored here: the database accepts connections without one,
+# and the port is bound to 127.0.0.1 so only this machine can reach it.
+# Never use this setup for a deployed database.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: todo
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

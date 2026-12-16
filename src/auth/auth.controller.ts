@@ -1,125 +1,101 @@
 import {
-  Controller,
-  Post,
-  Get,
   Body,
-  Query,
-  Res,
-  Req,
+  Controller,
+  Get,
   HttpCode,
   HttpStatus,
+  Post,
+  Req,
+  Res,
 } from '@nestjs/common';
 import {
-  ApiTags,
-  ApiOperation,
   ApiBearerAuth,
   ApiCookieAuth,
+  ApiOperation,
+  ApiTags,
 } from '@nestjs/swagger';
-import type { Request, Response } from 'express';
-import { AuthService } from './auth.service';
-import { RegisterDto } from './dto/register.dto';
-import { LoginDto } from './dto/login.dto';
-import { Public } from 'src/common/decorators/public.decorator';
-import { CurrentUser } from 'src/common/decorators/current-user.decorator';
-import type { User } from 'src/db/schema';
-import { ForgotPasswordDto } from './dto/forgot-password.dto';
-import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Throttle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
+import type { User } from '../db/schema';
+import { toPublicUser } from '../users/users.service';
+import { AuthService, REFRESH_COOKIE } from './auth.service';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { LoginDto } from './dto/login.dto';
+import { RegisterDto } from './dto/register.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+
+const refreshTokenFrom = (req: Request) =>
+  (req.cookies as Record<string, string | undefined>)?.[REFRESH_COOKIE];
 
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
   constructor(private authService: AuthService) {}
 
-  // POST /api/auth/register
   @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('register')
-  @ApiOperation({ summary: 'Register a new user' })
-  async register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
-  }
-
-  // GET /api/auth/verify-email?token=...
-  @Public()
-  @Get('verify-email')
-  @ApiOperation({ summary: 'Verify email address and auto-login' })
-  async verifyEmail(
-    @Query('token') token: string,
+  @ApiOperation({ summary: 'Create an account and log in' })
+  register(
+    @Body() dto: RegisterDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.authService.verifyEmail(token, res);
+    return this.authService.register(dto, res);
   }
 
-  // POST /api/auth/login
-  @Throttle({ default: { ttl: 60000, limit: 5 } })
   @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Login and receive access + refresh tokens' })
-  async login(
-    @Body() dto: LoginDto,
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  @ApiOperation({ summary: 'Log in; sets the refresh cookie' })
+  login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
     return this.authService.login(dto, res);
   }
 
-  // POST /api/auth/refresh
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiCookieAuth()
-  @ApiOperation({ summary: 'Refresh access token using refresh token cookie' })
-  async refresh(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const cookies = req.cookies as Record<string, string>;
-    const refreshToken = cookies?.refresh_token;
-    return this.authService.refresh(refreshToken, res);
+  @ApiOperation({
+    summary:
+      'Get a new access token from the refresh cookie (call on page load)',
+  })
+  refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.authService.refresh(refreshTokenFrom(req), res);
   }
 
-  // POST /api/auth/logout
+  @Public()
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Logout and invalidate refresh token' })
-  async logout(
-    @CurrentUser() user: User,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    return this.authService.logout(user.id, res);
+  @ApiOperation({ summary: 'Log out; works even if the access token expired' })
+  logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.authService.logout(refreshTokenFrom(req), res);
   }
 
-  // GET /api/auth/me
   @Get('me')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get current authenticated user' })
+  @ApiOperation({ summary: 'Current user' })
   me(@CurrentUser() user: User) {
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      isVerified: user.isVerified,
-    };
+    return toPublicUser(user);
   }
 
-  // POST /api/auth/forgot-password
-  @Throttle({ default: { ttl: 60000, limit: 3 } })
   @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 3 } })
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Request a password reset email' })
-  async forgotPassword(@Body() dto: ForgotPasswordDto) {
+  @ApiOperation({ summary: 'Email a password reset link' })
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.authService.forgotPassword(dto.email);
   }
 
-  // POST /api/auth/reset-password
   @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Reset password using token from email' })
-  async resetPassword(@Body() dto: ResetPasswordDto) {
+  @ApiOperation({ summary: 'Set a new password with the token from the email' })
+  resetPassword(@Body() dto: ResetPasswordDto) {
     return this.authService.resetPassword(dto.token, dto.password);
   }
 }

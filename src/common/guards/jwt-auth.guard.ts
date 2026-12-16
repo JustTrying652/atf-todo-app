@@ -1,15 +1,16 @@
 import {
-  Injectable,
   CanActivate,
   ExecutionContext,
+  Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import type { Request } from 'express';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
-import { UsersService } from 'src/users/users.service';
-import { User } from 'src/db/schema';
+import { UsersService } from '../../users/users.service';
+import type { User } from '../../db/schema';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -25,32 +26,28 @@ export class JwtAuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-
     if (isPublic) return true;
 
     const request = context
       .switchToHttp()
       .getRequest<Request & { user: User }>();
     const token = this.extractTokenFromHeader(request);
-
     if (!token) {
-      throw new UnauthorizedException('No access token provided');
+      throw new UnauthorizedException('You need to log in');
     }
 
-    let payload: { sub: string; email: string; role: string };
-
+    let payload: { sub: string };
     try {
       payload = await this.jwtService.verifyAsync(token, {
-        secret: this.configService.get('JWT_ACCESS_SECRET'),
+        secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
       });
     } catch {
-      throw new UnauthorizedException('Invalid or expired access token');
+      throw new UnauthorizedException('Your session has expired');
     }
 
     const user = await this.usersService.findById(payload.sub);
-
     if (!user) {
-      throw new UnauthorizedException('User no longer exists');
+      throw new UnauthorizedException('Your session has expired');
     }
 
     request.user = user;
@@ -58,11 +55,7 @@ export class JwtAuthGuard implements CanActivate {
   }
 
   private extractTokenFromHeader(request: Request): string | undefined {
-    const [type, token] =
-      (
-        request.headers as unknown as Record<string, string>
-      ).authorization?.split(' ') ?? [];
-
+    const [type, token] = request.headers.authorization?.split(' ') ?? [];
     return type === 'Bearer' ? token : undefined;
   }
 }
