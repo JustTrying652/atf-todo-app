@@ -1,5 +1,8 @@
+packages:
+  - web
+
 allowBuilds:
   '@scarf/scarf': false
-  bcrypt: false
-  esbuild: false
+  esbuild: true
+  '@tailwindcss/oxide': true
   unrs-resolver: false

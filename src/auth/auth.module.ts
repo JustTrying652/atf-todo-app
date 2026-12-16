@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
-import { AuthController } from 'src/auth/auth.controller';
+import { UsersModule } from '../users/users.module';
+import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { EmailService } from './email.service';
-import { UsersModule } from 'src/users/users.module';
+import { SessionsService } from './sessions.service';
 
 @Module({
-  imports: [UsersModule, JwtModule.register({})],
+  imports: [UsersModule],
   controllers: [AuthController],
-  providers: [AuthService, EmailService],
+  providers: [AuthService, EmailService, SessionsService],
 })
 export class AuthModule {}
