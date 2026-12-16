@@ -73,7 +73,7 @@ A to-do list web app with user accounts, built for the ATF warm-up challenge. Yo
 | Server state | TanStack Query | Caching, instant updates, rollback on error |
 | Forms | react-hook-form + zod | Field-level validation messages |
 | Styling | Tailwind CSS 4, Radix UI (dialog), lucide icons | Responsive layouts, accessible dialog, dark mode |
-| Tests | Jest + Supertest (end-to-end API tests) | |
+| Tests | Jest + Supertest | Unit tests and end-to-end API testing |
 | Package manager | pnpm workspaces (root = API, `web/` = frontend) | One install and one lockfile for both |
 | Hosting | One web service (Render or Railway) + Neon Postgres | One URL, one deploy |
 
@@ -90,7 +90,6 @@ graph LR
 **One server, one URL.** The NestJS server serves the built React app and the API (everything under `/api`) from the same address. The browser only ever talks to one origin, so there's no CORS setup and the session cookie can be strict. In development, Vite runs the frontend on port 5173 and forwards `/api` to the API on port 3000, which behaves the same way.
 
 **How login works:**
-
 1. Logging in or signing up returns a short-lived **access token** (15 minutes) and sets a **session cookie** (7 days, `httpOnly`, so JavaScript can't read it). A matching row is created in the `sessions` table.
 2. The frontend keeps the access token in memory and sends it as `Authorization: Bearer ...` on every API call.
 3. When the page loads, or the access token expires, the frontend calls `POST /api/auth/refresh`. The browser sends the cookie automatically, and the server replies with a new access token.
@@ -98,13 +97,15 @@ graph LR
 
 ## Project structure
 
-```
+```text
 atf-todo-app/
 ├── src/                      # Backend (NestJS)
 │   ├── main.ts               # Startup: migrations, global pipes, Swagger, listen
 │   ├── app.module.ts         # Wires modules, global guards, static frontend serving
 │   ├── app.controller.ts     # GET /api/health
 │   ├── auth/                 # Register, login, refresh, logout, password reset, sessions
+│   │   ├── auth.service.ts
+│   │   └── auth.service.spec.ts  # Authentication unit tests
 │   ├── lists/                # Lists CRUD with open/total counts
 │   ├── items/                # Items create/update/delete
 │   ├── users/                # User lookups (shared)
@@ -181,6 +182,7 @@ Never commit `.env`. It's already in `.gitignore`.
 ```bash
 docker compose up -d
 ```
+
 Then set `DATABASE_URL=postgresql://postgres@localhost:5432/todo`.
 
 ### 5. Create the tables and the demo account
@@ -238,16 +240,19 @@ Run these from the repo root.
 | --- | --- |
 | `pnpm start:dev` | API in watch mode on :3000 |
 | `pnpm dev:web` | Frontend dev server on :5173 (proxies `/api` to :3000) |
-| `pnpm build` | Builds frontend then API (what the host runs) |
+| `pnpm build` | Builds frontend and backend |
 | `pnpm build:api` | Builds only the API |
 | `pnpm start:prod` | Runs the built app (API and frontend) on `PORT` |
 | `pnpm db:seed` | Applies migrations and creates or resets the demo account |
 | `pnpm db:migrate` | Applies pending migrations only |
 | `pnpm db:generate` | Creates a new migration after you edit `src/db/schema.ts` |
 | `pnpm db:studio` | Opens Drizzle Studio, a browser view of the database |
-| `pnpm test:e2e` | End-to-end API tests (needs a throwaway database) |
 | `pnpm lint` | Lints and auto-fixes the backend |
 | `pnpm --filter web typecheck` | Type-checks the frontend |
+| `pnpm test` | Runs backend unit tests |
+| `pnpm test:e2e` | Runs database-backed end-to-end API tests |
+| `pnpm test:watch` | Runs unit tests in watch mode |
+| `pnpm test:cov` | Runs unit tests with coverage |
 
 ## Environment variables
 
@@ -317,22 +322,61 @@ Don't use `drizzle-kit push`. Mixing push with migrations leaves the databases o
 
 ## Testing
 
+The project uses Jest for unit tests and Jest + Supertest for end-to-end (E2E) API tests.
+
+### Unit tests
+
+Run:
+
 ```bash
-# Use a database you don't mind filling with test users
-DATABASE_URL=postgresql://... pnpm test:e2e
+pnpm test
 ```
 
-The end-to-end suite starts the whole API and checks:
-- sign-up and login errors
-- session restore after a refresh
-- two devices staying signed in at once
-- list and item create, update and delete, with open counts
-- rejection of fields the client may not set
-- cross-user access attempts (all must return 404)
-- malformed ids
-- logout
+The unit tests focus on individual services with dependencies mocked, so they do not require a live database connection.
 
-**Don't run it against production:** it creates real users.
+Current coverage includes the AuthService:
+
+- User registration and session creation.
+- Duplicate email rejection.
+- Successful login and incorrect password rejection.
+- Invalid refresh sessions.
+- Logout and session revocation.
+- Invalid password-reset tokens.
+- Successful password reset and revocation of existing sessions.
+
+### End-to-end tests
+
+Run:
+
+```bash
+pnpm test:e2e
+```
+
+E2E tests start the application and exercise its API against a real PostgreSQL database. The test setup loads environment variables from `.env`.
+
+The suite verifies:
+
+- Sign-up and login validation.
+- Duplicate accounts and incorrect credentials.
+- Session restoration after a page refresh.
+- Multiple devices staying signed in.
+- List and item creation, editing, completion and deletion.
+- Open-item counts.
+- Rejection of fields the client may not set.
+- Cross-user data isolation.
+- Malformed IDs and logout.
+
+**Important:** Use a separate development or throwaway database for E2E tests. The suite creates real test users and records. Never run it against production data.
+
+### Production build
+
+Run:
+
+```bash
+pnpm build
+```
+
+This type-checks and builds the frontend, then compiles the NestJS backend.
 
 ## Deploying
 
@@ -344,14 +388,12 @@ The app deploys as **one web service** plus a **Neon database**.
 
 **2. Web service (Render or Railway)**
 - Create a new web service from this GitHub repo with these settings:
-
   | Setting | Value |
   | --- | --- |
   | Build command | `corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm build` |
   | Start command | `pnpm start:prod` |
   | Health check path | `/api/health` |
   | Node version | 20.12+ (22 recommended) |
-
 - Set environment variables: `DATABASE_URL`, `JWT_ACCESS_SECRET` (a new random value, not your local one), `NODE_ENV=production`, and `APP_URL` (the service's public URL).
 - `--prod=false` matters. With `NODE_ENV=production`, pnpm would otherwise skip the build tools and the build would fail.
 
@@ -384,4 +426,4 @@ The app deploys as **one web service** plus a **Neon database**.
 ## Known issues
 
 - Password reset works in the API but has no screen in the app yet. Emails only reach real inboxes after a sending domain is verified in Resend.
-- No automated frontend tests or CI pipeline yet.
+- Automated backend unit and E2E tests are available. Automated frontend tests and a CI pipeline are not yet configured.

@@ -6,7 +6,7 @@
  *
  * Requires SEED_PASSWORD; SEED_EMAIL defaults to demo@example.com.
  */
-import * as bcrypt from 'bcryptjs';
+import bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { db, pool } from './index';
 import { runMigrations } from './migrate';
@@ -15,13 +15,16 @@ import { items, lists, users } from './schema';
 const email = (process.env.SEED_EMAIL ?? 'demo@example.com').toLowerCase();
 // No built-in default: this repo is public, so a fallback password here
 // would let anyone log in to a production demo account.
-const password = process.env.SEED_PASSWORD;
-if (!password || password.length < 8) {
-  console.error(
+
+const password: string = process.env.SEED_PASSWORD ?? '';
+
+if (password.length < 8) {
+  throw new Error(
     'Set SEED_PASSWORD (at least 8 characters) in .env or the environment.',
   );
-  process.exit(1);
 }
+
+
 
 const data: { name: string; items: [string, boolean][] }[] = [
   {
