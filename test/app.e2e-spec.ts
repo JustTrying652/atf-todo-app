@@ -45,9 +45,12 @@ describe('To-do API (e2e)', () => {
   });
 
   afterAll(async () => {
+  if (app) {
     await app.close();
-    await pool.end();
-  });
+  }
+
+  await pool.end();
+});
 
   describe('auth', () => {
     it('blocks signed-out requests', async () => {
