@@ -44,10 +44,13 @@ A to-do list web app with user accounts, built for the ATF warm-up challenge. Yo
 **Items**
 - Add items, edit their text (click the text), tick them done and untick them, and delete them.
 - Done items are struck through and moved to a "Completed" section below the open ones.
+- Filter items by **All**, **Open**, and **Done**.
+- Clear all completed items from a list with a confirmation dialog.
+- Set optional due dates (`YYYY-MM-DD`) on items, with overdue incomplete items highlighted in red and items due today highlighted in blue. Completed items are never shown as overdue.
 
 **Quality**
 - Works on phones (one screen at a time) and desktops (sidebar and list side by side).
-- Dark mode follows your operating system setting.
+- Light and dark mode follow your operating system setting by default, with a manual theme toggle saved in `localStorage`.
 - Touch targets are at least 44px. Every control works from the keyboard and has a screen-reader label.
 - Ticking, editing and deleting update the screen instantly and undo themselves if the server fails.
 
@@ -128,7 +131,7 @@ atf-todo-app/
 │       ├── index.css         # Tailwind and colour tokens (light/dark)
 │       ├── lib/              # api.ts (fetch + token refresh), auth.tsx, queries.ts, types.ts
 │       ├── routes/           # AuthPage, AppLayout (sidebar), ListsIndex, ListPage
-│       └── components/       # ItemRow, ConfirmDialog, shared UI pieces
+│       └── components/       # ItemRow, ConfirmDialog, ThemeToggle, shared UI pieces
 ├── docker-compose.yml        # Optional local Postgres
 ├── .env.example              # Template for your .env
 └── pnpm-workspace.yaml       # Declares web/ as a workspace package
@@ -289,8 +292,8 @@ Base path is `/api`. Every route needs `Authorization: Bearer <accessToken>`, ex
 | GET | `/lists/:id` | | The list with `items: [...]` |
 | PATCH | `/lists/:id` | `{ name }` | The renamed list |
 | DELETE | `/lists/:id` | | `200`, deletes the list and its items |
-| POST | `/lists/:listId/items` | `{ text }` | The new item |
-| PATCH | `/items/:id` | `{ text?, done? }` | The updated item |
+| POST | `/lists/:listId/items` | `{ text, dueDate? }` | The new item |
+| PATCH | `/items/:id` | `{ text?, done?, dueDate? }` | The updated item |
 | DELETE | `/items/:id` | | `200` |
 | GET | `/health` | | `{ status: "ok" }` (also checks the database) |
 
@@ -308,8 +311,7 @@ Base path is `/api`. Every route needs `Authorization: Bearer <accessToken>`, ex
 - `users`: email (unique), password hash, name, role
 - `sessions`: one row per logged-in device, storing a hash of the cookie token and an expiry
 - `lists`: belongs to a user
-- `items`: belongs to a list, with `text` and `done`
-
+- `items`: belongs to a list, with `text`, `done`, and nullable `due_date` (migration `0001_lively_morg.sql`)
 Deleting a user deletes their lists, items and sessions. Deleting a list deletes its items.
 
 **Changing the schema:**
