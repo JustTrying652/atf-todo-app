@@ -4,7 +4,7 @@ A calm, multi-user to-do list web app built by **ML Mavericks** for the ATF AI C
 
 | | |
 | --- | --- |
-| **Live app** | _TODO: add the URL after deploying_ |
+| **Live app** | https://maventa.onrender.com |
 | **Test account** | Given with the submission. Locally, `pnpm db:seed` creates `demo@example.com` with the `SEED_PASSWORD` from your `.env` (`DemoPass123!` in `.env.example`) |
 | **API docs (local only)** | http://localhost:3000/api/docs |
 
