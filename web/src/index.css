@@ -1,57 +1,58 @@
 @import 'tailwindcss';
 
-/* Colour tokens. Follows the OS setting until the user chooses a theme. */
+/* Maventa colour tokens — Warm Savanna / Terracotta & Deep Forest.
+   Follows the OS setting until the user chooses a theme. */
 :root,
 :root[data-theme='light'] {
-  --bg: #f5f5f7;
-  --surface: #ffffff;
-  --surface-2: #f2f2f7;
-  --fg: #1d1d1f;
-  --muted: #6e6e73;
-  --border: #e3e3e8;
-  --accent: #0071e3;
-  --accent-hover: #0062c4;
-  --accent-soft: #e8f1fd;
-  --accent-fg: #ffffff;
-  --danger: #d70015;
-  --danger-soft: #fdecee;
-  --success: #248a3d;
+  --bg: #f7f4ef;
+  --surface: #fffefc;
+  --surface-2: #efeae1;
+  --fg: #1f1d1a;
+  --muted: #666057;
+  --border: #e1d9cc;
+  --accent: #c85a32;
+  --accent-hover: #b04822;
+  --accent-soft: #f6e6df;
+  --accent-fg: #fffefc;
+  --danger: #b42318;
+  --danger-soft: #fce8e6;
+  --success: #2f6f4e;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #000000;
-    --surface: #1c1c1e;
-    --surface-2: #2c2c2e;
-    --fg: #f5f5f7;
-    --muted: #98989d;
-    --border: #38383a;
-    --accent: #0a84ff;
-    --accent-hover: #409cff;
-    --accent-soft: #0a84ff26;
-    --accent-fg: #ffffff;
-    --danger: #ff453a;
-    --danger-soft: #ff453a26;
-    --success: #30d158;
+    --bg: #141311;
+    --surface: #1e1c19;
+    --surface-2: #2a2723;
+    --fg: #f4f1ec;
+    --muted: #a49c90;
+    --border: #36322c;
+    --accent: #e0764c;
+    --accent-hover: #eb8c65;
+    --accent-soft: #e0764c29;
+    --accent-fg: #141311;
+    --danger: #f06e62;
+    --danger-soft: #f06e6226;
+    --success: #5ba87f;
     color-scheme: dark;
   }
 }
 
 :root[data-theme='dark'] {
-  --bg: #000000;
-  --surface: #1c1c1e;
-  --surface-2: #2c2c2e;
-  --fg: #f5f5f7;
-  --muted: #98989d;
-  --border: #38383a;
-  --accent: #0a84ff;
-  --accent-hover: #409cff;
-  --accent-soft: #0a84ff26;
-  --accent-fg: #ffffff;
-  --danger: #ff453a;
-  --danger-soft: #ff453a26;
-  --success: #30d158;
+  --bg: #141311;
+  --surface: #1e1c19;
+  --surface-2: #2a2723;
+  --fg: #f4f1ec;
+  --muted: #a49c90;
+  --border: #36322c;
+  --accent: #e0764c;
+  --accent-hover: #eb8c65;
+  --accent-soft: #e0764c29;
+  --accent-fg: #141311;
+  --danger: #f06e62;
+  --danger-soft: #f06e6226;
+  --success: #5ba87f;
   color-scheme: dark;
 }
 

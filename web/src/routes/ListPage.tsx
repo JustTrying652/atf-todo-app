@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ItemRow } from '../components/ItemRow';
-import { Alert, Button, IconButton, Input, Spinner } from '../components/ui';
+import { Alert, Button, Input, Spinner } from '../components/ui';
 import { ApiError } from '../lib/api';
 import { cn } from '../lib/cn';
 import {
@@ -58,7 +58,7 @@ export function ListPage() {
     return (
       <Panel>
         <BackLink />
-        <title>List not found · To-Do</title>
+        <title>List not found · Maventa</title>
         {missing ? (
           <div className="py-16 text-center">
             <h1 className="text-xl font-semibold">List not found</h1>
@@ -102,6 +102,10 @@ function ListView({ list }: { list: ListDetail }) {
   const [clearing, setClearing] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
 
+  const doneCount = list.totalCount - list.openCount;
+  const progress =
+    list.totalCount === 0 ? 0 : Math.round((doneCount / list.totalCount) * 100);
+
   // Open items first (newest at the top, right under the input), then
   // completed items, most recently completed first.
   const { open, done } = useMemo(() => {
@@ -121,7 +125,7 @@ function ListView({ list }: { list: ListDetail }) {
       ? 'No items yet'
       : list.openCount === 0
         ? 'All done'
-        : `${list.openCount} open · ${list.totalCount - list.openCount} done`;
+        : `${list.openCount} open · ${doneCount} done`;
 
   const handleClearCompleted = async () => {
     if (done.length === 0) return;
@@ -145,10 +149,10 @@ function ListView({ list }: { list: ListDetail }) {
 
   return (
     <Panel>
-      <title>{`${list.name} · To-Do`}</title>
+      <title>{`${list.name} · Maventa`}</title>
       <BackLink />
 
-      <header className="flex items-start gap-2">
+      <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           {renaming ? (
             <RenameForm
@@ -171,19 +175,36 @@ function ListView({ list }: { list: ListDetail }) {
           <p className="mt-1 text-[15px] text-muted" aria-live="polite">
             {summary}
           </p>
+          {list.totalCount > 0 && !renaming && (
+            <div
+              className="mt-2.5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-surface-2"
+              aria-label={`${progress}% completed`}
+            >
+              <div
+                className="h-full rounded-full bg-success transition-all duration-300"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+          )}
         </div>
         {!renaming && (
-          <div className="flex shrink-0 gap-1">
-            <IconButton label="Rename list" onClick={() => setRenaming(true)}>
-              <Pencil className="size-[18px]" aria-hidden />
-            </IconButton>
-            <IconButton
-              label="Delete list"
-              onClick={() => setConfirmOpen(true)}
-              className="hover:bg-danger-soft hover:text-danger"
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setRenaming(true)}
+              className="min-h-9 px-3 text-sm"
             >
-              <Trash2 className="size-[18px]" aria-hidden />
-            </IconButton>
+              <Pencil className="size-3.5" aria-hidden />
+              Rename
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmOpen(true)}
+              className="min-h-9 px-3 text-sm hover:bg-danger-soft hover:text-danger"
+            >
+              <Trash2 className="size-3.5" aria-hidden />
+              Delete
+            </Button>
           </div>
         )}
       </header>
