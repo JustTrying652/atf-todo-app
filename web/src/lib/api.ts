@@ -122,8 +122,10 @@ export const api = {
 
   addItem: (listId: string, text: string) =>
     request<Item>(`/lists/${listId}/items`, { method: 'POST', body: { text } }),
-  updateItem: (id: string, changes: { text?: string; done?: boolean }) =>
-    request<Item>(`/items/${id}`, { method: 'PATCH', body: changes }),
+  updateItem: (
+    id: string,
+    changes: { text?: string; done?: boolean; dueDate?: string | null },
+  ) => request<Item>(`/items/${id}`, { method: 'PATCH', body: changes }),
   deleteItem: (id: string) =>
     request<void>(`/items/${id}`, { method: 'DELETE' }),
 };

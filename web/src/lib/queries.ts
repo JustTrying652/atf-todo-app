@@ -137,8 +137,15 @@ export function useAddItem(listId: string) {
 export function useUpdateItem(listId: string) {
   return useOptimisticItemMutation(
     listId,
-    ({ id, ...changes }: { id: string; text?: string; done?: boolean }) =>
-      api.updateItem(id, changes),
+    ({
+      id,
+      ...changes
+    }: {
+      id: string;
+      text?: string;
+      done?: boolean;
+      dueDate?: string | null;
+    }) => api.updateItem(id, changes),
     (items, { id, ...changes }) =>
       items.map((i) =>
         i.id === id

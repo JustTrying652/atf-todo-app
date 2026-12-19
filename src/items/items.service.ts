@@ -23,7 +23,11 @@ export class ItemsService {
     await this.listsService.assertOwned(listId, userId);
     const [item] = await db
       .insert(items)
-      .values({ listId, text: dto.text })
+      .values({
+        listId,
+        text: dto.text,
+        ...(dto.dueDate !== undefined ? { dueDate: dto.dueDate } : {}),
+      })
       .returning(itemColumns);
     return item;
   }
@@ -32,6 +36,7 @@ export class ItemsService {
     const changes: Partial<typeof items.$inferInsert> = {};
     if (dto.text !== undefined) changes.text = dto.text;
     if (dto.done !== undefined) changes.done = dto.done;
+    if (dto.dueDate !== undefined) changes.dueDate = dto.dueDate;
 
     const [item] = await db
       .update(items)
