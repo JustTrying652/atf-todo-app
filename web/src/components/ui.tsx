@@ -107,14 +107,14 @@ export function Logo({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-2 text-lg font-bold tracking-tight',
+        'inline-flex items-center gap-2.5 text-lg font-bold tracking-tight',
         className,
       )}
     >
-      <span className="grid size-8 place-items-center rounded-lg bg-accent text-accent-fg">
+      <span className="grid size-8 place-items-center rounded-lg bg-accent text-accent-fg shadow-xs">
         <ListChecks className="size-5" aria-hidden />
       </span>
-      To-Do
+      Maventa
     </span>
   );
 }

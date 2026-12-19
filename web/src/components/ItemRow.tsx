@@ -1,9 +1,8 @@
-import { Calendar, Check, Trash2 } from 'lucide-react';
+import { Calendar, Check, Pencil, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { cn } from '../lib/cn';
 import { useDeleteItem, useUpdateItem } from '../lib/queries';
 import type { Item } from '../lib/types';
-import { IconButton } from './ui';
 
 function getTodayIso(): string {
   const now = new Date();
@@ -23,7 +22,8 @@ function formatDueLabel(dueDate: string, done: boolean) {
   });
 
   if (done) return { text: shortDate, tone: 'muted' as const };
-  if (dueDate < today) return { text: `Overdue · ${shortDate}`, tone: 'danger' as const };
+  if (dueDate < today)
+    return { text: `Overdue · ${shortDate}`, tone: 'danger' as const };
   if (dueDate === today) return { text: 'Today', tone: 'accent' as const };
   return { text: shortDate, tone: 'muted' as const };
 }
@@ -50,14 +50,18 @@ export function ItemRow({ item }: { item: Item }) {
   const due = item.dueDate ? formatDueLabel(item.dueDate, item.done) : null;
 
   return (
-    <li className="flex items-start gap-1 px-1.5 py-0.5">
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 sm:flex-nowrap">
       <button
         type="button"
         role="checkbox"
         aria-checked={item.done}
-        aria-label={item.text}
+        aria-label={
+          item.done
+            ? `Mark "${item.text}" as open`
+            : `Mark "${item.text}" as done`
+        }
         onClick={() => update.mutate({ id: item.id, done: !item.done })}
-        className="group grid size-11 shrink-0 place-items-center rounded-xl"
+        className="group flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg"
       >
         <span
           className={cn(
@@ -71,11 +75,14 @@ export function ItemRow({ item }: { item: Item }) {
             <Check className="size-3.5" strokeWidth={3.5} aria-hidden />
           )}
         </span>
+        <span className="hidden sm:inline">
+          {item.done ? 'Undo' : 'Done'}
+        </span>
       </button>
 
       {editing ? (
         <form
-          className="min-w-0 flex-1 py-1"
+          className="min-w-0 flex-1 py-0.5"
           onSubmit={(e) => {
             e.preventDefault();
             save();
@@ -97,7 +104,7 @@ export function ItemRow({ item }: { item: Item }) {
                 setEditing(false);
               }
             }}
-            className="min-h-9 w-full rounded-lg bg-surface-2 px-2 text-[17px] focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-accent"
+            className="min-h-9 w-full rounded-lg bg-surface-2 px-2.5 text-[17px] focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-accent"
           />
         </form>
       ) : (
@@ -132,47 +139,70 @@ export function ItemRow({ item }: { item: Item }) {
         </button>
       )}
 
-      <div className="relative shrink-0">
-        <input
-          ref={dateInputRef}
-          type="date"
-          aria-label={`Due date for "${item.text}"`}
-          value={item.dueDate ?? ''}
-          onChange={(e) =>
-            update.mutate({
-              id: item.id,
-              dueDate: e.target.value ? e.target.value : null,
-            })
-          }
-          className="sr-only"
-        />
-        <IconButton
-          label={item.dueDate ? `Change due date (${item.dueDate})` : 'Set due date'}
-          onClick={() => {
-            if (typeof dateInputRef.current?.showPicker === 'function') {
-              dateInputRef.current.showPicker();
-            } else {
-              dateInputRef.current?.click();
-            }
-          }}
-          className={cn(
-            item.dueDate &&
-              due?.tone === 'danger' &&
-              'text-danger hover:bg-danger-soft hover:text-danger',
-            item.dueDate && due?.tone === 'accent' && 'text-accent',
-          )}
-        >
-          <Calendar className="size-[18px]" aria-hidden />
-        </IconButton>
-      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        {!editing && (
+          <button
+            type="button"
+            onClick={startEditing}
+            aria-label={`Edit "${item.text}"`}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+          >
+            <Pencil className="size-3.5" aria-hidden />
+            <span className="hidden sm:inline">Edit</span>
+          </button>
+        )}
 
-      <IconButton
-        label={`Delete "${item.text}"`}
-        onClick={() => remove.mutate(item.id)}
-        className="hover:bg-danger-soft hover:text-danger"
-      >
-        <Trash2 className="size-[18px]" aria-hidden />
-      </IconButton>
+        <div className="relative">
+          <input
+            ref={dateInputRef}
+            type="date"
+            aria-label={`Due date for "${item.text}"`}
+            value={item.dueDate ?? ''}
+            onChange={(e) =>
+              update.mutate({
+                id: item.id,
+                dueDate: e.target.value ? e.target.value : null,
+              })
+            }
+            className="sr-only"
+          />
+          <button
+            type="button"
+            aria-label={
+              item.dueDate ? `Change due date (${item.dueDate})` : 'Set due date'
+            }
+            onClick={() => {
+              if (typeof dateInputRef.current?.showPicker === 'function') {
+                dateInputRef.current.showPicker();
+              } else {
+                dateInputRef.current?.click();
+              }
+            }}
+            className={cn(
+              'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg',
+              item.dueDate &&
+                due?.tone === 'danger' &&
+                'text-danger hover:bg-danger-soft hover:text-danger',
+              item.dueDate && due?.tone === 'accent' && 'text-accent',
+            )}
+          >
+            <Calendar className="size-3.5" aria-hidden />
+            <span className="hidden sm:inline">
+              {item.dueDate ? 'Date' : 'Due'}
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => remove.mutate(item.id)}
+          aria-label={`Delete "${item.text}"`}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors hover:bg-danger-soft hover:text-danger"
+        >
+          <Trash2 className="size-3.5" aria-hidden />
+          <span className="hidden sm:inline">Delete</span>
+        </button>
+      </div>
     </li>
   );
 }

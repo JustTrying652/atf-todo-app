@@ -9,8 +9,10 @@ import { Spinner } from './components/ui';
 import { useAuth } from './lib/auth';
 import { AppLayout } from './routes/AppLayout';
 import { AuthPage } from './routes/AuthPage';
+import { LandingPage } from './routes/LandingPage';
 import { ListPage } from './routes/ListPage';
 import { ListsIndex } from './routes/ListsIndex';
+import { PrivacyPage } from './routes/PrivacyPage';
 
 function Splash() {
   return (
@@ -40,7 +42,20 @@ function PublicOnly() {
   return <Outlet />;
 }
 
+function HomeRoute() {
+  const { status } = useAuth();
+  if (status === 'loading') return <Splash />;
+  if (status === 'anonymous') return <LandingPage />;
+  return (
+    <AppLayout>
+      <ListsIndex />
+    </AppLayout>
+  );
+}
+
 const router = createBrowserRouter([
+  { path: '/', element: <HomeRoute /> },
+  { path: '/privacy', element: <PrivacyPage /> },
   {
     element: <PublicOnly />,
     children: [
@@ -49,15 +64,11 @@ const router = createBrowserRouter([
     ],
   },
   {
-    path: '/',
     element: <RequireAuth />,
     children: [
       {
         element: <AppLayout />,
-        children: [
-          { index: true, element: <ListsIndex /> },
-          { path: 'lists/:id', element: <ListPage /> },
-        ],
+        children: [{ path: '/lists/:id', element: <ListPage /> }],
       },
     ],
   },
