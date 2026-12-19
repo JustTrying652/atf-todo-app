@@ -1,6 +1,6 @@
-# To-Do Lists
+# Maventa
 
-A to-do list web app with user accounts, built for the ATF warm-up challenge. You sign up, create lists, and add, edit, tick off and delete items. Everything is stored on the server, so your lists are the same on every browser and device.
+A calm, multi-user to-do list web app built by **ML Mavericks** for the ATF AI Challenge Kenya warm-up. Sign up, create lists, set due dates, and manage tasks across every browser and device.
 
 | | |
 | --- | --- |
@@ -30,27 +30,36 @@ A to-do list web app with user accounts, built for the ATF warm-up challenge. Yo
 
 ## Features
 
+**Landing & branding**
+- Dedicated **Maventa** landing page (`/`) for signed-out visitors with a product preview and feature highlights.
+- Custom Warm Savanna palette (terracotta & deep forest), matching SVG favicon, and Open Graph / Twitter link-preview metadata.
+- Two-column split-screen **Log in** and **Create account** pages.
+- **Privacy & Cookies** notice (`/privacy`) aligned with Kenya's Data Protection Act (2019), documenting the single strictly necessary `httpOnly` session cookie.
+
 **Accounts**
 - Sign up with an email and password. You're logged in straight away.
 - Log in and log out.
 - You stay logged in across page refreshes until you log out or 7 days pass. Each device has its own session, so logging in on your phone doesn't log out your laptop.
-- Signed-out visitors are sent to the login page, then back to the page they wanted after logging in.
+- Accessing a protected list while signed out redirects to the login page, then back to the page you wanted after logging in.
 - Clear errors for empty fields, invalid emails, short passwords, wrong credentials and duplicate accounts.
 
 **Lists**
-- Create, rename and delete lists. Deleting asks for confirmation first.
-- You see your own lists and nobody else's. Each list shows how many items are open.
+- Create lists from the centered workspace panel, rename and delete lists with confirmation dialogs.
+- Collapsible left sidebar on desktop (`Hide sidebar` / `Show lists`) with total open-task count badge.
+- Completion progress bar under each list header.
+- You see your own lists and nobody else's.
 
 **Items**
-- Add items, edit their text (click the text), tick them done and untick them, and delete them.
+- Add items, edit their text inline (or via the **Edit** button), tick them done/undo, and delete them.
+- Explicit labeled action buttons (**Done**/**Undo**, **Edit**, **Due**/**Date**, **Delete**) so every control is clear at a glance.
 - Done items are struck through and moved to a "Completed" section below the open ones.
 - Filter items by **All**, **Open**, and **Done**.
 - Clear all completed items from a list with a confirmation dialog.
-- Set optional due dates (`YYYY-MM-DD`) on items, with overdue incomplete items highlighted in red and items due today highlighted in blue. Completed items are never shown as overdue.
+- Set optional due dates (`YYYY-MM-DD`) on items, with overdue incomplete items highlighted in red and items due today highlighted in accent terracotta. Completed items are never shown as overdue.
 
 **Quality**
-- Works on phones (one screen at a time) and desktops (sidebar and list side by side).
-- Light and dark mode follow your operating system setting by default, with a manual theme toggle saved in `localStorage`.
+- Works on phones (one screen at a time, with account/logout pinned to the bottom) and desktops (collapsible sidebar and main panel side by side).
+- Light and dark mode follow your operating system setting by default, with a manual top-right theme toggle saved in `localStorage`.
 - Touch targets are at least 44px. Every control works from the keyboard and has a screen-reader label.
 - Ticking, editing and deleting update the screen instantly and undo themselves if the server fails.
 
@@ -72,10 +81,10 @@ A to-do list web app with user accounts, built for the ATF warm-up challenge. Yo
 | ORM and migrations | [Drizzle ORM](https://orm.drizzle.team) + drizzle-kit | Type-safe queries, plain SQL migration files |
 | Auth | JWT access tokens (`@nestjs/jwt`), database-backed sessions, bcryptjs | No third-party auth service needed |
 | Frontend | React 19 + [Vite](https://vite.dev) | Fast builds, simple single-page app |
-| Routing | React Router | Protected routes and redirects |
+| Routing | React Router | Landing page, protected routes, and redirects |
 | Server state | TanStack Query | Caching, instant updates, rollback on error |
 | Forms | react-hook-form + zod | Field-level validation messages |
-| Styling | Tailwind CSS 4, Radix UI (dialog), lucide icons | Responsive layouts, accessible dialog, dark mode |
+| Styling | Tailwind CSS 4, Radix UI (dialog), lucide icons | Responsive layouts, accessible dialog, light/dark themes |
 | Tests | Jest + Supertest | Unit tests and end-to-end API testing |
 | Package manager | pnpm workspaces (root = API, `web/` = frontend) | One install and one lockfile for both |
 | Hosting | One web service (Render or Railway) + Neon Postgres | One URL, one deploy |
@@ -123,14 +132,15 @@ atf-todo-app/
 ├── drizzle/                  # Generated SQL migration files (committed)
 ├── test/                     # End-to-end API tests
 ├── web/                      # Frontend (React + Vite)
-│   ├── index.html
+│   ├── index.html            # Title, favicon, Open Graph & Twitter link preview tags
+│   ├── public/               # favicon.svg, og-image.svg
 │   ├── vite.config.ts        # Dev server on :5173, proxies /api to :3000
 │   └── src/
 │       ├── main.tsx          # App entry: React Query, auth provider, toasts
-│       ├── App.tsx           # Routes and the login redirect guards
-│       ├── index.css         # Tailwind and colour tokens (light/dark)
+│       ├── App.tsx           # Routes, landing/auth switch, login redirect guards
+│       ├── index.css         # Tailwind and Maventa colour tokens (light/dark)
 │       ├── lib/              # api.ts (fetch + token refresh), auth.tsx, queries.ts, types.ts
-│       ├── routes/           # AuthPage, AppLayout (sidebar), ListsIndex, ListPage
+│       ├── routes/           # LandingPage, AuthPage, PrivacyPage, AppLayout, ListsIndex, ListPage
 │       └── components/       # ItemRow, ConfirmDialog, ThemeToggle, shared UI pieces
 ├── docker-compose.yml        # Optional local Postgres
 ├── .env.example              # Template for your .env
@@ -312,11 +322,12 @@ Base path is `/api`. Every route needs `Authorization: Bearer <accessToken>`, ex
 - `sessions`: one row per logged-in device, storing a hash of the cookie token and an expiry
 - `lists`: belongs to a user
 - `items`: belongs to a list, with `text`, `done`, and nullable `due_date` (migration `0001_lively_morg.sql`)
+
 Deleting a user deletes their lists, items and sessions. Deleting a list deletes its items.
 
 **Changing the schema:**
 1. Edit `src/db/schema.ts`.
-2. Run `pnpm db:generate`. This creates a new SQL file in `drizzle/`, such as `0001_add_due_dates.sql`. Read it to check it does what you expect.
+2. Run `pnpm db:generate`. This creates a new SQL file in `drizzle/`, such as `0001_lively_morg.sql`. Read it to check it does what you expect.
 3. Commit the SQL file with your code.
 4. It's applied automatically the next time the server starts, both locally and on deploy. You can also run `pnpm db:migrate` yourself.
 
