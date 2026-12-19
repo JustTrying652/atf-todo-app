@@ -6,13 +6,17 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ItemRow } from '../components/ItemRow';
 import { Alert, Button, IconButton, Input, Spinner } from '../components/ui';
 import { ApiError } from '../lib/api';
+import { cn } from '../lib/cn';
 import {
   useAddItem,
+  useDeleteItem,
   useDeleteList,
   useList,
   useRenameList,
 } from '../lib/queries';
 import type { ListDetail } from '../lib/types';
+
+type Filter = 'all' | 'open' | 'done';
 
 function Panel({ children }: { children: ReactNode }) {
   return (
@@ -83,7 +87,7 @@ export function ListPage() {
     );
   }
 
-  // key: switching lists starts with fresh edit state.
+  // key: switching lists starts with fresh edit and filter state.
   return <ListView key={list.data.id} list={list.data} />;
 }
 
@@ -91,8 +95,12 @@ function ListView({ list }: { list: ListDetail }) {
   const navigate = useNavigate();
   const rename = useRenameList();
   const deleteList = useDeleteList();
+  const deleteItem = useDeleteItem(list.id);
   const [renaming, setRenaming] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [filter, setFilter] = useState<Filter>('all');
 
   // Open items first (newest at the top, right under the input), then
   // completed items, most recently completed first.
@@ -114,6 +122,26 @@ function ListView({ list }: { list: ListDetail }) {
       : list.openCount === 0
         ? 'All done'
         : `${list.openCount} open · ${list.totalCount - list.openCount} done`;
+
+  const handleClearCompleted = async () => {
+    if (done.length === 0) return;
+    setClearing(true);
+    try {
+      await Promise.all(done.map((item) => deleteItem.mutateAsync(item.id)));
+      setConfirmClearOpen(false);
+      toast.success(
+        `Cleared ${done.length} completed ${done.length === 1 ? 'item' : 'items'}`,
+      );
+      if (filter === 'done') setFilter('all');
+    } catch {
+      toast.error("Couldn't clear all completed items. Please try again.");
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  const showOpen = filter === 'all' || filter === 'open';
+  const showDone = filter === 'all' || filter === 'done';
 
   return (
     <Panel>
@@ -162,13 +190,48 @@ function ListView({ list }: { list: ListDetail }) {
 
       <AddItemForm listId={list.id} autoFocus={list.totalCount === 0} />
 
+      {list.totalCount > 0 && (
+        <div
+          role="tablist"
+          aria-label="Filter items"
+          className="mt-4 inline-flex self-start rounded-xl bg-surface-2 p-1"
+        >
+          {(
+            [
+              { id: 'all', label: 'All', count: list.totalCount },
+              { id: 'open', label: 'Open', count: open.length },
+              { id: 'done', label: 'Done', count: done.length },
+            ] as const
+          ).map((tab) => {
+            const active = filter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setFilter(tab.id)}
+                className={cn(
+                  'min-h-9 rounded-lg px-3 text-sm font-medium transition-colors tabular-nums',
+                  active
+                    ? 'bg-surface text-fg shadow-xs ring-1 ring-border'
+                    : 'text-muted hover:text-fg',
+                )}
+              >
+                {tab.label} · {tab.count}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {list.totalCount === 0 ? (
         <p className="py-10 text-center text-[15px] text-muted">
           Add your first item above.
         </p>
       ) : (
         <>
-          {open.length > 0 && (
+          {showOpen && open.length > 0 && (
             <ul
               aria-label="Open items"
               className="mt-4 divide-y divide-border rounded-2xl bg-surface ring-1 ring-border md:rounded-none md:ring-0"
@@ -178,16 +241,30 @@ function ListView({ list }: { list: ListDetail }) {
               ))}
             </ul>
           )}
-          {open.length === 0 && (
+          {showOpen && open.length === 0 && (
             <p className="py-6 text-center text-[15px] text-success">
               Everything's done. Nice work!
             </p>
           )}
-          {done.length > 0 && (
+          {showDone && done.length > 0 && (
             <>
-              <h2 className="mt-8 mb-2 px-1 text-[13px] font-semibold tracking-wide text-muted uppercase">
-                Completed · {done.length}
-              </h2>
+              <div
+                className={cn(
+                  'mb-2 flex items-center justify-between px-1',
+                  showOpen ? 'mt-8' : 'mt-4',
+                )}
+              >
+                <h2 className="text-[13px] font-semibold tracking-wide text-muted uppercase">
+                  Completed · {done.length}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearOpen(true)}
+                  className="min-h-9 rounded-lg px-2 text-sm font-medium text-muted transition-colors hover:bg-danger-soft hover:text-danger"
+                >
+                  Clear completed
+                </button>
+              </div>
               <ul
                 aria-label="Completed items"
                 className="divide-y divide-border rounded-2xl bg-surface ring-1 ring-border md:rounded-none md:ring-0"
@@ -197,6 +274,11 @@ function ListView({ list }: { list: ListDetail }) {
                 ))}
               </ul>
             </>
+          )}
+          {filter === 'done' && done.length === 0 && (
+            <p className="py-8 text-center text-[15px] text-muted">
+              No completed items yet.
+            </p>
           )}
         </>
       )}
@@ -221,6 +303,16 @@ function ListView({ list }: { list: ListDetail }) {
             },
           })
         }
+      />
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        onOpenChange={setConfirmClearOpen}
+        title="Clear completed items?"
+        description={`This will permanently delete ${done.length} completed ${done.length === 1 ? 'item' : 'items'} from "${list.name}". Open items won't be affected.`}
+        confirmLabel="Clear completed"
+        loading={clearing}
+        onConfirm={() => void handleClearCompleted()}
       />
     </Panel>
   );

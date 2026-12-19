@@ -1,6 +1,7 @@
 import { relations } from 'drizzle-orm';
 import {
   boolean,
+  date,
   index,
   pgEnum,
   pgTable,
@@ -8,7 +9,6 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-
 export const userRoleEnum = pgEnum('user_role', ['user', 'admin']);
 
 export const users = pgTable('users', {
@@ -76,6 +76,7 @@ export const items = pgTable(
       .references(() => lists.id, { onDelete: 'cascade' }),
     text: text('text').notNull(),
     done: boolean('done').notNull().default(false),
+    dueDate: date('due_date'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),

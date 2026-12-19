@@ -5,6 +5,7 @@ import { Alert, Button, Input, Logo, Spinner } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
 import { useCreateList, useLists } from '../lib/queries';
+import { ThemeToggle } from '../components/ThemeToggle';
 
 /**
  * Desktop: lists in a sidebar, the open list on the right.
@@ -42,12 +43,15 @@ function Sidebar() {
 
   return (
     <>
-      <header className="flex items-center justify-between">
+      <header className="flex items-center justify-between gap-2">
         <Logo />
-        <Button variant="ghost" onClick={() => void logout()} className="px-3">
-          <LogOut className="size-4" aria-hidden />
-          Log out
-        </Button>
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
+          <Button variant="ghost" onClick={() => void logout()} className="px-3">
+            <LogOut className="size-4" aria-hidden />
+            Log out
+          </Button>
+        </div>
       </header>
 
       <div className="flex items-baseline justify-between pt-2">

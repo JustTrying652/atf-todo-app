@@ -15,6 +15,7 @@ const itemColumns = {
   listId: items.listId,
   text: items.text,
   done: items.done,
+  dueDate: items.dueDate,
   createdAt: items.createdAt,
   updatedAt: items.updatedAt,
 };

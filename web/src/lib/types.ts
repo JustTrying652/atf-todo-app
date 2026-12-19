@@ -16,6 +16,7 @@ export type Item = {
   listId: string;
   text: string;
   done: boolean;
+  dueDate: string | null;
   createdAt: string;
   updatedAt: string;
 };

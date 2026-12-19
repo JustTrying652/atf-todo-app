@@ -1,13 +1,37 @@
-import { Check, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Calendar, Check, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { cn } from '../lib/cn';
 import { useDeleteItem, useUpdateItem } from '../lib/queries';
 import type { Item } from '../lib/types';
 import { IconButton } from './ui';
 
+function getTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDueLabel(dueDate: string, done: boolean) {
+  const today = getTodayIso();
+  const [y, m, d] = dueDate.split('-').map(Number);
+  const dateObj = new Date(y, m - 1, d);
+  const shortDate = dateObj.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+
+  if (done) return { text: shortDate, tone: 'muted' as const };
+  if (dueDate < today) return { text: `Overdue · ${shortDate}`, tone: 'danger' as const };
+  if (dueDate === today) return { text: 'Today', tone: 'accent' as const };
+  return { text: shortDate, tone: 'muted' as const };
+}
+
 export function ItemRow({ item }: { item: Item }) {
   const update = useUpdateItem(item.listId);
   const remove = useDeleteItem(item.listId);
+  const dateInputRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.text);
 
@@ -22,6 +46,8 @@ export function ItemRow({ item }: { item: Item }) {
     // Empty text puts the old text back rather than saving a blank item.
     if (text && text !== item.text) update.mutate({ id: item.id, text });
   };
+
+  const due = item.dueDate ? formatDueLabel(item.dueDate, item.done) : null;
 
   return (
     <li className="flex items-start gap-1 px-1.5 py-0.5">
@@ -41,7 +67,9 @@ export function ItemRow({ item }: { item: Item }) {
               : 'border-muted/60 group-hover:border-accent',
           )}
         >
-          {item.done && <Check className="size-3.5" strokeWidth={3.5} aria-hidden />}
+          {item.done && (
+            <Check className="size-3.5" strokeWidth={3.5} aria-hidden />
+          )}
         </span>
       </button>
 
@@ -77,19 +105,66 @@ export function ItemRow({ item }: { item: Item }) {
           type="button"
           onClick={startEditing}
           title="Click to edit"
-          className="min-h-11 min-w-0 flex-1 rounded-lg px-2 py-2.5 text-left text-[17px] leading-6 break-words hover:bg-surface-2"
+          className="min-h-11 min-w-0 flex-1 rounded-lg px-2 py-2 text-left text-[17px] leading-6 break-words hover:bg-surface-2"
         >
           <span className="sr-only">Edit: </span>
           <span
             className={cn(
-              'transition-colors',
+              'block transition-colors',
               item.done && 'text-muted line-through decoration-muted/70',
             )}
           >
             {item.text}
           </span>
+          {due && (
+            <span
+              className={cn(
+                'mt-0.5 inline-flex items-center gap-1 text-xs font-medium',
+                due.tone === 'danger' && 'text-danger',
+                due.tone === 'accent' && 'text-accent',
+                due.tone === 'muted' && 'text-muted',
+              )}
+            >
+              <Calendar className="size-3" aria-hidden />
+              {due.text}
+            </span>
+          )}
         </button>
       )}
+
+      <div className="relative shrink-0">
+        <input
+          ref={dateInputRef}
+          type="date"
+          aria-label={`Due date for "${item.text}"`}
+          value={item.dueDate ?? ''}
+          onChange={(e) =>
+            update.mutate({
+              id: item.id,
+              dueDate: e.target.value ? e.target.value : null,
+            })
+          }
+          className="sr-only"
+        />
+        <IconButton
+          label={item.dueDate ? `Change due date (${item.dueDate})` : 'Set due date'}
+          onClick={() => {
+            if (typeof dateInputRef.current?.showPicker === 'function') {
+              dateInputRef.current.showPicker();
+            } else {
+              dateInputRef.current?.click();
+            }
+          }}
+          className={cn(
+            item.dueDate &&
+              due?.tone === 'danger' &&
+              'text-danger hover:bg-danger-soft hover:text-danger',
+            item.dueDate && due?.tone === 'accent' && 'text-accent',
+          )}
+        >
+          <Calendar className="size-[18px]" aria-hidden />
+        </IconButton>
+      </div>
 
       <IconButton
         label={`Delete "${item.text}"`}

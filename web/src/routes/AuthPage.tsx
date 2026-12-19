@@ -42,7 +42,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     formState: { errors, isSubmitting },
   } = useForm<Values>({
     resolver: zodResolver(isSignup ? signupSchema : loginSchema),
-    mode: 'onTouched',
+    mode: 'onSubmit',
+    reValidateMode: 'onChange',
   });
 
   const onSubmit = handleSubmit(async ({ email, password }) => {
